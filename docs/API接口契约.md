@@ -30,6 +30,8 @@
 | 2008 | 规格未选全 | 详情页高亮未选规格组 |
 | 2011 | 未达起送金额 | 结算页提示差额 |
 | 2012 | 请先选择收货地址 | 跳转地址页 |
+| 2013 | 预约时段已约满 | 时段选择器置灰该档，提示换时段 |
+| 2014 | 不在营业时间 | 时段选择器不可选该档 |
 | 3002 | 订单状态不允许此操作 | 刷新订单详情 |
 | 3003 | 订单已超时 | 提示重新下单 |
 | 3004 | 金额已变化 | 刷新结算页 |
@@ -117,10 +119,23 @@
     "available": true,           // 综合可售判定
     "soldOutReason": "",         // 售罄时："已售罄" / "门店暂不售卖" / "已下架"
     "sort": 1,
+    "tags": [{ "id": 3, "name": "低糖", "color": "#52C41A" }],  // 商品标签（仅启用中），前端可展示为角标
     "skus": [{ "id": 1, "cupSize": "中杯", "price": 400, "stock": -1, "inStock": true }]
+  }],
+  // 门店上架的套餐（组合商品），与 products 并列返回，前端按 categoryId 分组展示
+  "combos": [{
+    "id": 1, "categoryId": 6, "name": "冰鲜柠檬水双杯套餐", "description": "两杯中杯，组合更划算",
+    "image": "",
+    "storePrice": 700,           // 套餐价（含门店加价，分）
+    "singleTotal": 800,          // 子项单点合计（分），与 storePrice 差额即「套餐直降」
+    "available": true,
+    "soldOutReason": "",         // 子项售罄/下架时整体不可售
+    "itemNames": ["冰鲜柠檬水×2"]
   }]
 }
 ```
+
+> 套餐加购：`POST /api/cart/add` 传 `{ storeId, comboId, quantity }`（无需 productId/skuId），购物车条目返回 `comboId` 字段供前端标识。
 
 ### `GET /api/product/{id}?storeId=1`
 商品详情，含规格组、小料、SKU：
@@ -146,6 +161,20 @@
 [{ "id": 1, "title": "新客立减 3 元", "image": "", "linkType": "COUPON", "linkValue": "1", "sort": 1 }]
 ```
 `linkType`：`NONE` / `PRODUCT` / `COUPON` / `POINT` / `PAGE`
+
+### `GET /api/geo/reverse?lat=34.7466&lng=113.6254`
+
+逆地理编码（免鉴权）：经纬度 → 省/市/区/地址，用于定位匹配附近门店。
+
+```jsonc
+// 已配置腾讯位置服务 Key 且解析成功
+{ "province": "河南省", "city": "郑州市", "district": "中原区", "address": "河南省郑州市中原区…" }
+// 未配置 Key 或解析失败：data 为 null（前端降级为按当前城市查询）
+```
+
+### `GET /api/geo/enabled`
+
+返回 `true/false`，表示服务端是否已配置腾讯位置服务 Key，前端据此决定是否自动识别城市。
 
 ### `GET /api/config/client`
 ```jsonc
@@ -184,11 +213,14 @@
 
 ### `POST /api/cart/add`
 ```jsonc
+// 普通商品
 { "storeId": 1, "productId": 1, "skuId": 1, "quantity": 1,
   "specOptionIds": [1, 2, 3],
   "toppings": [{ "toppingId": 1, "count": 1 }] }
+// 套餐（组合商品）：只需 comboId，忽略 productId/skuId
+{ "storeId": 1, "comboId": 1, "quantity": 1 }
 ```
-响应：更新后的购物车（同 `GET /api/cart`）。
+响应：更新后的购物车（同 `GET /api/cart`）。套餐条目返回 `comboId`（非空即套餐）。
 同规格（同 itemKey）自动累加数量，异规格分立为不同条目。
 
 ### `PUT /api/cart/{itemId}`
@@ -222,11 +254,13 @@
 ```jsonc
 {
   "goodsAmount": 2000,          // 商品总额（分）
+  "comboAmount": 100,           // 套餐直降（分，展示用；已内嵌在套餐价中，不重复扣减）
+  "promoAmount": 500,           // 自动满减（分，门店满额自动减免，无需领券，多档取最高）
   "levelDiscountAmount": 0,     // 会员等级折扣
   "couponAmount": 300,          // 优惠券抵扣
   "pointAmount": 100,           // 积分抵现金额
   "pointUsed": 100,             // 消耗积分
-  "discountAmount": 400,        // 优惠合计
+  "discountAmount": 900,        // 优惠合计（promo + level + coupon + point）
   "deliveryFee": 0,             // 配送费
   "payAmount": 1600,            // 应收 = goodsAmount - discountAmount + deliveryFee
   "items": [{
@@ -416,6 +450,8 @@
 | `/api/admin/coupon/{id}/status` | POST | `{ status }` 停用/启用 |
 | `/api/admin/configs` | GET | 系统配置列表 |
 | `/api/admin/config/{key}` | PUT | `{ value }` 修改配置 |
+| `/api/admin/upload` | POST | multipart 上传图片（字段 `file`，可选 `dir=product\|combo\|banner`），返回 `{ url, key }`；走阿里云 OSS |
+| `/api/admin/upload/enabled` | GET | OSS 是否已配置（后台据此决定是否提示先配置） |
 
 ---
 
@@ -433,3 +469,63 @@
 | `REFUNDED` | 已退款 | 显示退款说明 | 终态 |
 
 「我的订单」页签分组：`UNPAID` / `ONGOING` / `DONE`，映射见 `GET /api/order/list`。
+
+---
+
+## 七、真实场景增强接口（套餐 / 满减 / 时段 / 标签）
+
+> 设计依据 `docs/奶茶店场景补充设计.md`，DDL 权威见 `db/enhancement.sql`。金额仍一律「分」。
+
+### `GET /api/store/{id}` 出参增量
+
+在原有门店字段基础上新增：
+
+```jsonc
+{
+  "tierPromotions": [                     // 门店阶梯满减（启用档，自动生效）
+    { "id": 1, "threshold": 3000, "discount": 500, "channel": "ALL", "enabled": 1 }
+  ],
+  "slotMinutes": 30,                      // 预约时段粒度（分钟）；null 表示未启用容量控制
+  "slotLimit": 40                         // 每时段每渠道杯数上限；-1 不限量
+}
+```
+
+**满减口径**：基数 = 商品 + 小料小计（不含配送费）；多档命中取最高档不累加；
+计算顺序：套餐直降（展示）→ 自动满减 → 会员折扣 → 优惠券 → 积分。
+
+### `GET /api/store/{id}/slots?date=2026-11-27&orderType=PICKUP`
+
+预约时段容量列表（免鉴权）。`orderType` 取 `PICKUP` / `DELIVERY`。
+
+```jsonc
+[
+  { "slotStart": "14:00", "limit": 40, "occupied": 3,
+    "remaining": 37,        // -1 表示不限量
+    "full": false,
+    "estimatedWaitMinutes": 15 }
+]
+```
+
+**占用规则**：下单（`POST /api/order`）时若传 `expectTime`，服务端按 `slotMinutes` 归入时段并 CAS 占用杯数
+（杯数 = 条目数量合计）；满额返回 `2013`，非营业时间返回 `2014`。取消/超时/退款自动回补。
+
+### 后台接口（需管理员 token）
+
+| 接口 | 方法 | 说明 |
+|---|---|---|
+| `/api/admin/tags` | GET | 标签列表（仅启用） |
+| `/api/admin/tag` | POST | 新建/编辑标签 `{ id?, name, color, sort, status }` |
+| `/api/admin/product/{id}/tags` | POST | 整体替换商品标签 `{ tagIds: [1,3] }` |
+| `/api/admin/product/{id}/detail` | GET | 商品详情（新增 `tagIds` 回显） |
+| `/api/admin/store/{id}/tiers` | GET | 门店满减档列表 |
+| `/api/admin/store/{id}/tiers` | POST | 整体保存满减档 `[{ id?, threshold, discount, channel, enabled }]` |
+| `/api/admin/store/{id}/tiers` | DELETE | 删除满减档 `[id...]` |
+| `/api/admin/store/{id}/slotCapacity` | GET | 时段容量配置 |
+| `/api/admin/store/{id}/slotCapacity` | PUT | `{ slotMinutes, slotLimit, enabled }` |
+| `/api/admin/store/{id}/slotLoad?date=` | GET | 占用看板 `{ PICKUP: [SlotRow], DELIVERY: [SlotRow] }` |
+| `/api/admin/combos` | GET | 套餐列表（含 `items` 子项） |
+| `/api/admin/combo` | POST | 新建/编辑套餐 `{ id?, categoryId, name, description, image, comboPrice, sort, status, items:[{productId, skuId, quantity}] }` |
+| `/api/admin/combo/{id}` | DELETE | 删除套餐 |
+| `/api/admin/store/{storeId}/combo/{comboId}/flag` | POST | 门店上架/售罄 `{ onSale, soldOut }` |
+
+> 套餐校验：`comboPrice` 必须低于子项单点合计，否则保存返回 `1000` 参数错误。

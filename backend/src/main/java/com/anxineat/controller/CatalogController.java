@@ -7,6 +7,10 @@ import com.anxineat.module.content.mapper.BannerMapper;
 import com.anxineat.module.store.entity.Store;
 import com.anxineat.module.store.entity.StoreBusinessHours;
 import com.anxineat.module.store.service.StoreService;
+import com.anxineat.module.store.service.SlotService;
+import com.anxineat.module.store.service.TierPromotionService;
+import com.anxineat.module.store.entity.StoreSlotCapacity;
+import com.anxineat.module.store.mapper.StoreSlotCapacityMapper;
 import com.anxineat.module.product.service.ProductService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,6 +36,9 @@ public class CatalogController {
     private final StoreService storeService;
     private final ProductService productService;
     private final BannerMapper bannerMapper;
+    private final SlotService slotService;
+    private final TierPromotionService tierPromotionService;
+    private final StoreSlotCapacityMapper slotCapacityMapper;
 
     @GetMapping("/health")
     public R<String> health() {
@@ -72,6 +79,12 @@ public class CatalogController {
         return R.ok(vos);
     }
 
+    /** 可选城市列表（来自已上线门店去重），供小程序城市切换 */
+    @GetMapping("/store/cities")
+    public R<List<String>> cities() {
+        return R.ok(storeService.cities());
+    }
+
     @GetMapping("/store/{id}")
     public R<CatalogDTO.StoreVO> storeDetail(@PathVariable Long id) {
         Store s = storeService.getById(id);
@@ -95,6 +108,7 @@ public class CatalogController {
         vo.setOpenNow(info.open());
         vo.setTodayHours(info.todayHours());
         vo.setClosedReason(info.open() ? "" : info.reason());
+        fillPromotionAndSlot(vo, id);
         vo.setBusinessHours(storeService.hours(id).stream().map(h -> {
             CatalogDTO.BusinessHoursVO b = new CatalogDTO.BusinessHoursVO();
             b.setDayOfWeek(h.getDayOfWeek());
@@ -104,6 +118,34 @@ public class CatalogController {
             return b;
         }).toList());
         return R.ok(vo);
+    }
+
+    private void fillPromotionAndSlot(CatalogDTO.StoreVO vo, Long storeId) {
+        vo.setTierPromotions(tierPromotionService.list(storeId).stream().map(t -> {
+            CatalogDTO.TierPromotionVO tv = new CatalogDTO.TierPromotionVO();
+            tv.setId(t.getId());
+            tv.setThreshold(t.getThreshold());
+            tv.setDiscount(t.getDiscount());
+            tv.setChannel(t.getChannel());
+            tv.setEnabled(t.getEnabled());
+            return tv;
+        }).toList());
+        StoreSlotCapacity cap = slotCapacityMapper.selectEnabled(storeId);
+        if (cap != null) {
+            vo.setSlotMinutes(cap.getSlotMinutes());
+            vo.setSlotLimit(cap.getSlotLimit());
+        }
+    }
+
+    /** 预约时段容量列表（前端确认页时段选择器） */
+    @GetMapping("/store/{id}/slots")
+    public R<java.util.List<SlotService.SlotRow>> slots(
+            @PathVariable Long id,
+            @RequestParam java.time.LocalDate date,
+            @RequestParam(defaultValue = "PICKUP") String orderType) {
+        Store s = storeService.getById(id);
+        int lead = s.getPickupLeadMinutes() == null ? 10 : s.getPickupLeadMinutes();
+        return R.ok(slotService.slots(id, date, orderType, lead));
     }
 
     @GetMapping("/store/{id}/menu")

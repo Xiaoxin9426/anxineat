@@ -28,6 +28,7 @@ public class WebConfig implements WebMvcConfigurer {
             "/api/auth/**",
             "/api/config/**",
             "/api/banner/**",
+            "/api/geo/**",
             "/api/pay/callback/**",
             "/api/pay/mock/**",
             "/api/pay/wechat/notify",

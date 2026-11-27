@@ -27,10 +27,10 @@ public interface CartItemMapper extends BaseMapper<CartItem> {
      */
     @Update("""
             INSERT INTO cart_item
-              (user_id, store_id, product_id, sku_id, item_key, quantity,
+              (user_id, store_id, product_id, sku_id, combo_id, item_key, quantity,
                spec_snapshot, topping_snapshot, unit_price)
             VALUES
-              (#{userId}, #{storeId}, #{productId}, #{skuId}, #{itemKey}, #{quantity},
+              (#{userId}, #{storeId}, #{productId}, #{skuId}, #{comboId}, #{itemKey}, #{quantity},
                #{specSnapshot}, #{toppingSnapshot}, #{unitPrice})
             ON DUPLICATE KEY UPDATE
               quantity = quantity + #{quantity},

@@ -19,6 +19,7 @@
 .item-spec { margin-top: 6rpx; }
 .item-why { margin-top: 6rpx; color: var(--danger); }
 .item-price { margin-top: 8rpx; font-size: 30rpx; }
+.item-price-changed { margin-top: 4rpx; color: var(--warning); }
 .item-r { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; }
 .del { font-size: 22rpx; color: var(--text-mute); padding: 4rpx 0; }
 
@@ -30,8 +31,32 @@
   padding: 16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom));
   background: #fff; box-shadow: 0 -4rpx 16rpx rgba(0,0,0,0.05); z-index: 10;
 }
-.foot-l { display: flex; align-items: baseline; gap: 12rpx; padding: 0 16rpx; }
-.foot-r { width: 360rpx; }
+.foot-l { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4rpx; padding: 0 16rpx; }
+.price-row { display: flex; align-items: baseline; gap: 10rpx; }
+.origin { font-size: 22rpx; color: var(--text-mute); text-decoration: line-through; }
+.save {
+  font-size: 20rpx; color: var(--primary); background: var(--primary-light);
+  padding: 2rpx 8rpx; border-radius: 6rpx;
+}
+.coupon-row {
+  display: flex; align-items: center; gap: 6rpx;
+  font-size: 22rpx; color: var(--text-sub);
+  max-width: 100%; overflow: hidden;
+}
+.coupon-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arrow { color: var(--text-mute); font-size: 24rpx; flex-shrink: 0; }
+.foot-r { width: 320rpx; flex-shrink: 0; }
+
+/* 优惠券弹层 */
+.cp {
+  display: flex; align-items: center; gap: 20rpx; padding: 20rpx;
+  background: #FFF7E6; border-radius: var(--radius);
+  margin: 16rpx 0; border: 2rpx solid transparent;
+}
+.cp.on { border-color: var(--primary); }
+.cp.disabled { opacity: 0.6; }
+.cp-amt { width: 140rpx; text-align: center; font-size: 36rpx; }
+.cp-info { flex: 1; min-width: 0; }
 
 .loading { padding: 24rpx; display: flex; flex-direction: column; gap: 16rpx; }
 .sk-row { height: 160rpx; }

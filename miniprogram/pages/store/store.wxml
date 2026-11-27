@@ -11,7 +11,14 @@
     </view>
   </view>
 
-  <view class="city text-sub text-sm">当前定位：{{city}}</view>
+  <picker class="city-picker" mode="selector" range="{{cities}}" value="{{cityIndex}}" bindchange="onPickCity">
+    <view class="city text-sub text-sm">当前定位：{{city}} <text class="city-arrow">▾</text></view>
+  </picker>
+
+  <map wx:if="{{!loading && !error && mapMarkers.length}}"
+       id="storeMap" class="store-map"
+       latitude="{{mapLat}}" longitude="{{mapLng}}" scale="13"
+       markers="{{mapMarkers}}" bindmarkertap="onMarkerTap"></map>
 
   <view class="loading" wx:if="{{loading}}">
     <view class="skeleton sk-card" wx:for="{{[1,2,3]}}" wx:key="*this"></view>
@@ -34,6 +41,7 @@
       </view>
       <view class="addr text-sub text-sm text-ellipsis">📍 {{item.address}}</view>
       <view class="meta">
+        <text wx:if="{{item.id == currentStoreId}}" class="tag tag-accent">上次到店</text>
         <text wx:if="{{item.supportPickup}}" class="tag">自取</text>
         <text wx:if="{{item.supportDelivery}}" class="tag">外卖</text>
         <text class="tag tag-ghost">起送 {{priceText(item.minDeliveryAmount, false)}}</text>
@@ -44,7 +52,10 @@
           <text wx:if="{{item.distanceKm}}">距离 {{distanceText(item.distanceKm)}} · </text>
           <text>{{item.todayHours}}</text>
         </view>
-        <text class="go">›</text>
+        <view class="foot-r">
+          <text class="nav-btn" catchtap="onNavigate" data-id="{{item.id}}">导航</text>
+          <text class="go">›</text>
+        </view>
       </view>
       <view wx:if="{{!item.openNow && item.closedReason}}" class="reason text-xs text-sub">{{item.closedReason}}</view>
     </view>

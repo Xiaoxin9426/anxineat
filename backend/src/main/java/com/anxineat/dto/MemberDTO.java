@@ -234,6 +234,8 @@ public final class MemberDTO {
         private List<AdminSkuDetailVO> skus;
         private List<AdminSpecGroupDetailVO> specGroups;
         private List<AdminToppingDetailVO> toppings;
+        /** 已挂载的商品标签 id 列表 */
+        private List<Long> tagIds;
     }
 
     @Data

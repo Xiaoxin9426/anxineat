@@ -16,9 +16,21 @@
         <view class="seg-item {{fetchMode==='BOOK'?'on':''}}" data-mode="BOOK" bindtap="onSwitchFetch">预约取餐</view>
       </view>
       <view wx:if="{{fetchMode === 'BOOK'}}" class="mt-12">
-        <picker mode="datetime" value="{{fetchTime}}" start="{{now}}" bindchange="onPickTime">
-          <view class="picker">取餐时间：{{fetchTime || '请选择'}}</view>
-        </picker>
+        <view class="seg mini">
+          <view wx:for="{{slotDates}}" wx:key="date"
+                class="seg-item {{slotDate===item.date?'on':''}}"
+                data-date="{{item.date}}" bindtap="onPickSlotDate">{{item.label}}</view>
+        </view>
+        <view class="slot-grid mt-12" wx:if="{{slots.length}}">
+          <view wx:for="{{slots}}" wx:key="slotStart"
+                class="slot-item {{slotStart===item.slotStart?'on':''}}"
+                data-start="{{item.slotStart}}" bindtap="onPickSlot">
+            <text class="slot-time">{{item.slotStart}}</text>
+            <text class="slot-rem text-xs" wx:if="{{item.remaining >= 0}}">余{{item.remaining}}</text>
+          </view>
+        </view>
+        <view wx:else class="text-sub text-sm mt-12">该日预约时段已满，请选择其他日期</view>
+        <view class="text-sub text-xs mt-12" wx:if="{{selectedWait > 0}}">预计等待约 {{selectedWait}} 分钟</view>
       </view>
       <view class="mt-12 text-sub text-sm">到店自取预计 {{store.pickupLeadMinutes || 10}} 分钟后出餐</view>
     </view>
@@ -66,11 +78,16 @@
   <view class="card m24">
     <view class="row top" bindtap="openCouponSheet">
       <text class="text-strong">优惠券</text>
-      <text class="row-r">
-        <text wx:if="{{preview.couponAmount > 0}}" class="text-primary">-¥{{preview.couponAmount/100}}</text>
-        <text wx:else class="text-sub">{{coupons.length ? (couponId ? '已选' : coupons.length + '张可用') : '暂无可用'}}</text>
+      <view class="row-r">
+        <block wx:if="{{preview.couponAmount > 0}}">
+          <text class="tag tag-accent" wx:if="{{couponId === 0}}">最优</text>
+          <text class="text-sub text-sm text-ellipsis" style="max-width:230rpx">{{autoCouponName || '已自动选券'}}</text>
+          <text class="text-primary text-strong">-¥{{preview.couponAmount/100}}</text>
+        </block>
+        <text wx:elif="{{couponId === -1}}" class="text-sub">不使用</text>
+        <text wx:else class="text-sub">{{coupons.length ? coupons.length + ' 张可用' : '暂无可用'}}</text>
         <text class="arrow">›</text>
-      </text>
+      </view>
     </view>
     <view class="divider"></view>
     <view class="row top">
@@ -87,8 +104,13 @@
   <view class="card m24">
     <view class="section-title-sm">金额明细</view>
     <view class="kv"><text>商品总额</text><text>¥{{preview.goodsAmount/100}}</text></view>
+    <view class="kv" wx:if="{{preview.comboAmount > 0}}"><text>套餐直降</text><text class="text-primary">-¥{{preview.comboAmount/100}}</text></view>
+    <view class="kv" wx:if="{{preview.promoAmount > 0}}"><text>满减</text><text class="text-primary">-¥{{preview.promoAmount/100}}</text></view>
     <view class="kv" wx:if="{{preview.levelDiscountAmount > 0}}"><text>会员折扣</text><text class="text-primary">-¥{{preview.levelDiscountAmount/100}}</text></view>
-    <view class="kv" wx:if="{{preview.couponAmount > 0}}"><text>优惠券</text><text class="text-primary">-¥{{preview.couponAmount/100}}</text></view>
+    <view class="kv" wx:if="{{preview.couponAmount > 0}}">
+      <text>优惠券{{autoCouponName ? ' · ' + autoCouponName : ''}}</text>
+      <text class="text-primary">-¥{{preview.couponAmount/100}}</text>
+    </view>
     <view class="kv" wx:if="{{preview.pointAmount > 0}}"><text>积分抵扣</text><text class="text-primary">-¥{{preview.pointAmount/100}}</text></view>
     <view class="kv" wx:if="{{orderType === 'DELIVERY' && preview.deliveryFee > 0}}"><text>配送费</text><text>¥{{preview.deliveryFee/100}}</text></view>
     <view class="kv" wx:if="{{orderType === 'DELIVERY' && preview.deliveryFee === 0}}"><text>配送费</text><text class="text-primary">免运费</text></view>
@@ -115,7 +137,14 @@
     </view>
     <view class="sheet-body">
       <view class="cp {{couponId===0?'on':''}}" data-id="0" bindtap="pickCoupon">
-        <view class="cp-amt"><text class="text-strong">不</text>使用</view>
+        <view class="cp-amt text-primary text-strong">✨</view>
+        <view class="cp-info">
+          <view class="text-strong">自动使用最优券</view>
+          <view class="text-mute text-xs">系统自动选择抵扣最多的券</view>
+        </view>
+      </view>
+      <view class="cp {{couponId===-1?'on':''}}" data-id="-1" bindtap="pickCoupon">
+        <view class="cp-amt text-mute">不用</view>
         <view class="cp-info">
           <view class="text-strong">不使用优惠券</view>
           <view class="text-mute text-xs">原价结算</view>
@@ -130,7 +159,9 @@
           <text wx:else>¥{{item.amount/100}}</text>
         </view>
         <view class="cp-info">
-          <view class="text-strong text-ellipsis">{{item.name}}</view>
+          <view class="text-strong text-ellipsis">
+            <text wx:if="{{item.userCouponId === preview.bestCouponId}}" class="tag tag-accent" style="margin-right:6rpx">推荐</text>{{item.name}}
+          </view>
           <view class="text-mute text-xs" wx:if="{{item.minAmount > 0}}">满 ¥{{item.minAmount/100}} 可用</view>
           <view class="text-mute text-xs">至 {{item.endTime}}</view>
           <view wx:if="{{!item.usable && item.unusableReason}}" class="text-xs" style="color:var(--danger)">{{item.unusableReason}}</view>

@@ -34,7 +34,7 @@ public class CartController {
     public R<OrderDTO.CartVO> add(@RequestBody CartAddBody body) {
         CartService.AddRequest req = new CartService.AddRequest(
                 body.productId(), body.skuId(), body.quantity(),
-                body.specOptionIds(), body.toppings());
+                body.specOptionIds(), body.toppings(), body.comboId());
         return R.ok(cartService.add(AuthContext.requireUserId(), body.storeId(), req));
     }
 
@@ -56,7 +56,8 @@ public class CartController {
 
     private record CartAddBody(Long storeId, Long productId, Long skuId, Integer quantity,
                                List<Long> specOptionIds,
-                               List<ProductService.ToppingRequest> toppings) {
+                               List<ProductService.ToppingRequest> toppings,
+                               Long comboId) {
     }
 
     private record QuantityBody(Integer quantity) {

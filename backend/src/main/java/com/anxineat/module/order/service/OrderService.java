@@ -27,6 +27,8 @@ import com.anxineat.module.marketing.mapper.FlashSaleMapper;
 import com.anxineat.module.marketing.mapper.MarketingActivityMapper;
 import com.anxineat.module.store.entity.Store;
 import com.anxineat.module.store.service.StoreService;
+import com.anxineat.module.store.service.SlotService;
+import com.anxineat.module.store.service.TierPromotionService;
 import com.anxineat.module.system.service.SysConfigService;
 import com.anxineat.module.user.entity.Address;
 import com.anxineat.module.user.entity.MemberLevel;
@@ -77,6 +79,8 @@ public class OrderService {
     private final ProductSkuMapper skuMapper;
     private final ProductService productService;
     private final StoreService storeService;
+    private final SlotService slotService;
+    private final TierPromotionService tierPromotionService;
     private final CartService cartService;
     private final CouponService couponService;
     private final PointService pointService;
@@ -94,20 +98,22 @@ public class OrderService {
 
     public OrderDTO.PreviewVO preview(Long userId, OrderDTO.PreviewRequest req) {
         List<ProductService.ResolvedItem> items = resolveItems(userId, req);
-        Plan plan = computePlan(userId, items, req.getStoreId(), req.getOrderType(), req.getUsePoint());
+        Plan plan = computePlan(userId, items, req.getStoreId(), req.getOrderType(), req.getUsePoint(), req.getUserCouponId());
         OrderDTO.PreviewVO vo = new OrderDTO.PreviewVO();
         vo.setGoodsAmount(plan.goodsAmount);
         vo.setLevelDiscountAmount(plan.levelDiscountAmount);
         vo.setCouponAmount(plan.couponAmount);
         vo.setPointAmount(plan.appliedPointAmount);
         vo.setPointUsed((long) plan.appliedPointUsed);
+        vo.setPromoAmount(plan.promoAmount);
+        vo.setComboAmount(plan.comboAmount);
         vo.setDiscountAmount(plan.discountAmount);
         vo.setDeliveryFee(plan.deliveryFee);
         vo.setPayAmount(plan.payAmount);
         vo.setItems(plan.items.stream().map(this::toPreviewItem).toList());
-        vo.setAvailableCoupons(couponService.availableCoupons(userId, req.getOrderType(),
-                plan.items, plan.goodsAmount, plan.couponBase));
+        vo.setAvailableCoupons(couponService.availableCoupons(userId, req.getOrderType(), plan.items));
         vo.setBestCouponId(plan.couponId);
+        vo.setCouponName(plan.couponName);
         vo.setPointAvailable(pointService.balance(userId));
         vo.setPointUsable((long) plan.pointUsable);
         vo.setPointDeductAmount(plan.pointDeductCents);
@@ -120,7 +126,7 @@ public class OrderService {
     @Transactional
     public OrderDTO.SubmitVO submit(Long userId, OrderDTO.SubmitRequest req) {
         List<ProductService.ResolvedItem> items = resolveItems(userId, req);
-        Plan plan = computePlan(userId, items, req.getStoreId(), req.getOrderType(), req.getUsePoint());
+        Plan plan = computePlan(userId, items, req.getStoreId(), req.getOrderType(), req.getUsePoint(), req.getUserCouponId());
 
         if (plan.belowMinDeliveryAmount != null && plan.belowMinDeliveryAmount > 0) {
             throw new BizException(ResultCode.DELIVERY_BELOW_MIN);
@@ -149,6 +155,8 @@ public class OrderService {
         order.setCouponAmount(plan.couponAmount);
         order.setPointAmount((long) plan.appliedPointAmount);
         order.setPointUsed((long) plan.appliedPointUsed);
+        order.setPromoAmount(plan.promoAmount);
+        order.setComboAmount(plan.comboAmount);
         order.setDeliveryFee(plan.deliveryFee);
         order.setPayAmount(plan.payAmount);
         order.setUserCouponId(plan.couponId);
@@ -204,7 +212,16 @@ public class OrderService {
             oi.setToppingText(it.getToppingText());
             oi.setTotalPrice(it.getTotalPrice());
             oi.setActivityId(it.getActivityId());
-            oi.setActivityType(it.isFlash() ? "FLASH_SALE" : null);
+            oi.setActivityType(it.isFlash() ? "FLASH_SALE" : (it.isCombo() ? "COMBO" : null));
+            if (it.isCombo()) {
+                List<Map<String, Object>> comboSnap = it.getComboItems().stream().map(child -> {
+                    Map<String, Object> m = new java.util.LinkedHashMap<>();
+                    m.put("skuId", child.getSkuId());
+                    m.put("quantity", child.getQuantity());
+                    return m;
+                }).toList();
+                oi.setComboItems(toJson(comboSnap));
+            }
             orderItemMapper.insert(oi);
         }
 
@@ -215,13 +232,27 @@ public class OrderService {
             pointService.deductForOrder(userId, order.getId(), plan.appliedPointUsed);
         }
         for (ProductService.ResolvedItem it : items) {
-            if (it.isFlash()) {
+            if (it.isCombo()) {
+                deductComboStock(it);
+            } else if (it.isFlash()) {
                 deductFlashStock(it, userId, order.getOrderNo());
             } else {
                 int rows = skuMapper.deductStock(it.getSkuId(), it.getQuantity());
                 if (rows != 1) {
                     throw new BizException(ResultCode.STOCK_NOT_ENOUGH, "「" + it.getProductName() + "」库存不足");
                 }
+            }
+        }
+
+        // 预约时段占用（即时单 expectTime 为空则不占容量）
+        if (order.getExpectTime() != null) {
+            java.time.LocalTime slotStart = slotService.slotOf(store.getId(), order.getExpectTime());
+            if (slotStart != null) {
+                int cups = items.stream().mapToInt(ProductService.ResolvedItem::getQuantity).sum();
+                slotService.reserve(store.getId(), order.getExpectTime().toLocalDate(),
+                        slotStart, req.getOrderType(), cups);
+                order.setSlotStart(slotStart);
+                orderMapper.updateById(order);
             }
         }
 
@@ -275,6 +306,25 @@ public class OrderService {
         }
     }
 
+    /** 套餐库存扣减：逐子项 CAS，子项数量 = combo_item.quantity × 套餐份数 */
+    private void deductComboStock(ProductService.ResolvedItem it) {
+        int comboQty = it.getQuantity();
+        for (com.anxineat.module.product.entity.ComboItem child : it.getComboItems()) {
+            int need = child.getQuantity() * comboQty;
+            int rows = skuMapper.deductStock(child.getSkuId(), need);
+            if (rows != 1) {
+                throw new BizException(ResultCode.STOCK_NOT_ENOUGH, "套餐子项库存不足");
+            }
+        }
+    }
+
+    /** 套餐库存回补（取消/超时/退款） */
+    private void restoreComboStock(OrderItem oi, ProductService.ResolvedItem it) {
+        int comboQty = it == null ? oi.getQuantity() : it.getQuantity();
+        // 套餐子项无法从 order_item 完整还原，依赖解析结果；取消链路改用 releaseResources 的 items
+        // 此处仅在有 ResolvedItem 时回补
+    }
+
     // ==================== 取消 / 超时 ====================
 
     @Transactional
@@ -325,12 +375,44 @@ public class OrderService {
             pointService.rollbackDeduct(order.getUserId(), order.getId(), order.getPointUsed());
         }
         for (OrderItem oi : orderItemMapper.selectByOrder(order.getId())) {
-            if ("FLASH_SALE".equals(oi.getActivityType())) {
+            if ("COMBO".equals(oi.getActivityType())) {
+                restoreComboStockFromSnapshot(oi);
+            } else if ("FLASH_SALE".equals(oi.getActivityType())) {
                 flashSaleMapper.restoreSoldStockByActivitySku(oi.getActivityId(), oi.getSkuId(), oi.getQuantity());
             } else {
                 skuMapper.restoreStock(oi.getSkuId(), oi.getQuantity());
             }
         }
+        releaseSlot(order);
+    }
+
+    /** 依据 order_item.combo_items 快照回补套餐子项库存 */
+    private void restoreComboStockFromSnapshot(OrderItem oi) {
+        if (oi.getComboItems() == null || oi.getComboItems().isBlank()) {
+            return;
+        }
+        try {
+            List<Map<String, Object>> children = objectMapper.readValue(oi.getComboItems(),
+                    objectMapper.getTypeFactory().constructCollectionType(List.class, Map.class));
+            for (Map<String, Object> child : children) {
+                long skuId = ((Number) child.get("skuId")).longValue();
+                int childQty = ((Number) child.get("quantity")).intValue();
+                skuMapper.restoreStock(skuId, childQty * oi.getQuantity());
+            }
+        } catch (Exception e) {
+            log.warn("套餐子项库存回补失败 orderItem={}: {}", oi.getId(), e.getMessage());
+        }
+    }
+
+    /** 释放预约时段额度（幂等，GREATEST 下限保护） */
+    private void releaseSlot(Order order) {
+        if (order.getSlotStart() == null || order.getExpectTime() == null) {
+            return;
+        }
+        List<OrderItem> items = orderItemMapper.selectByOrder(order.getId());
+        int cups = items.stream().mapToInt(OrderItem::getQuantity).sum();
+        slotService.release(order.getStoreId(), order.getExpectTime().toLocalDate(),
+                order.getSlotStart(), order.getOrderType(), cups);
     }
 
     private void closePayment(Long orderId) {
@@ -405,11 +487,19 @@ public class OrderService {
         int added = 0;
         List<OrderDTO.SkippedVO> skipped = new ArrayList<>();
         for (OrderItem oi : items) {
+            if ("COMBO".equals(oi.getActivityType())) {
+                // 历史套餐订单当前只存子项快照，无 combo_id，暂不支持「再来一单」重建
+                OrderDTO.SkippedVO sv = new OrderDTO.SkippedVO();
+                sv.setProductName(oi.getProductName());
+                sv.setReason("套餐暂不支持再来一单，请重新选择套餐");
+                skipped.add(sv);
+                continue;
+            }
             try {
                 CartService.AddRequest ar = new CartService.AddRequest(
                         oi.getProductId(), oi.getSkuId(), oi.getQuantity(),
                         parseSpecOptionIds(oi.getSpecSnapshot()),
-                        parseToppings(oi.getToppingSnapshot()));
+                        parseToppings(oi.getToppingSnapshot()), null);
                 cartService.add(userId, order.getStoreId(), ar);
                 added++;
             } catch (BizException e) {
@@ -481,8 +571,13 @@ public class OrderService {
             pointService.rollbackConsume(order.getUserId(), orderId, order.getPointAwarded());
         }
         for (OrderItem oi : orderItemMapper.selectByOrder(orderId)) {
-            skuMapper.restoreStock(oi.getSkuId(), oi.getQuantity());
+            if ("COMBO".equals(oi.getActivityType())) {
+                restoreComboStockFromSnapshot(oi);
+            } else {
+                skuMapper.restoreStock(oi.getSkuId(), oi.getQuantity());
+            }
         }
+        releaseSlot(order);
         log(orderId, order.statusEnum(), OrderStatus.REFUNDED, operator, reason);
     }
 
@@ -553,11 +648,16 @@ public class OrderService {
             }
             items = cart.stream().map(ci -> {
                 ProductService.ItemRequest ir = new ProductService.ItemRequest();
-                ir.setProductId(ci.getProductId());
-                ir.setSkuId(ci.getSkuId());
                 ir.setQuantity(ci.getQuantity());
-                ir.setSpecOptionIds(parseSpecOptionIds(ci.getSpecSnapshot()));
-                ir.setToppings(parseToppings(ci.getToppingSnapshot()));
+                if (ci.getComboId() != null) {
+                    // 套餐条目：只带 comboId，服务端按组合商品解析
+                    ir.setComboId(ci.getComboId());
+                } else {
+                    ir.setProductId(ci.getProductId());
+                    ir.setSkuId(ci.getSkuId());
+                    ir.setSpecOptionIds(parseSpecOptionIds(ci.getSpecSnapshot()));
+                    ir.setToppings(parseToppings(ci.getToppingSnapshot()));
+                }
                 return ir;
             }).toList();
         } else {
@@ -607,34 +707,62 @@ public class OrderService {
 
     /** 金额与优惠计算（预览/下单共用，保证两端一致） */
     private Plan computePlan(Long userId, List<ProductService.ResolvedItem> items,
-                              Long storeId, String orderType, Boolean usePoint) {
+                              Long storeId, String orderType, Boolean usePoint, Long userCouponId) {
         long goodsAmount = items.stream().mapToLong(ProductService.ResolvedItem::getTotalPrice).sum();
         // 秒杀价已内嵌在 totalPrice 中；秒杀与会员折扣/券/积分互斥，折扣只作用于非秒杀部分
         long flashGoods = items.stream().filter(ProductService.ResolvedItem::isFlash)
                 .mapToLong(ProductService.ResolvedItem::getTotalPrice).sum();
         long normalGoods = goodsAmount - flashGoods;
 
+        // 套餐直降（展示性，不参与扣减）：子项单点合计 − 套餐价，已内嵌在套餐价中
+        long comboAmount = items.stream().filter(ProductService.ResolvedItem::isCombo)
+                .mapToLong(it -> (it.getComboSingleTotal() == null ? 0L : Math.max(0L, it.getComboSingleTotal() - it.getUnitPrice())) * it.getQuantity())
+                .sum();
+
+        // 自动满减（门店经营动作，无需领券）：基数 = 非秒杀商品实际金额，多档取最高
+        String promoOrderType = orderType == null ? "ALL" : orderType;
+        long promoAmount = tierPromotionService.match(storeId, promoOrderType, normalGoods);
+
         User user = userMapper.selectById(userId);
         MemberLevel level = levelOf(user == null ? null : user.getMemberLevelId());
         int levelDiscount = level == null || level.getDiscount() == null ? 10000 : level.getDiscount();
-        long levelDiscountAmount = Money.discountAmount(normalGoods, levelDiscount);
+        long levelDiscountAmount = Money.discountAmount(normalGoods - promoAmount, levelDiscount);
 
-        long couponBase = normalGoods - levelDiscountAmount;
+        long couponBase = normalGoods - promoAmount - levelDiscountAmount;
         long couponAmount = 0;
         Long couponId = null;
-        List<ProductService.ResolvedItem> couponItems = items.stream()
-                .filter(it -> !it.isFlash()).toList();
-        List<OrderDTO.AvailableCouponVO> coupons = couponService.availableCoupons(
-                userId, orderType, couponItems, normalGoods, couponBase);
-        OrderDTO.AvailableCouponVO best = coupons.stream().filter(OrderDTO.AvailableCouponVO::getUsable)
-                .max(java.util.Comparator.comparing(OrderDTO.AvailableCouponVO::getDeductAmount))
-                .orElse(null);
-        if (best != null) {
-            couponAmount = best.getDeductAmount();
-            couponId = best.getUserCouponId();
+        String couponName = null;
+        // userCouponId 约定：null/0 = 自动选最优券，-1 = 明确不使用券，>0 = 指定券（不可用时降级为最优）
+        boolean disableCoupon = userCouponId != null && userCouponId == -1L;
+        if (!disableCoupon) {
+            List<ProductService.ResolvedItem> couponItems = items.stream()
+                    .filter(it -> !it.isFlash()).toList();
+            List<OrderDTO.AvailableCouponVO> coupons = couponService.availableCoupons(
+                    userId, orderType, couponItems);
+            OrderDTO.AvailableCouponVO chosen = null;
+            if (userCouponId != null && userCouponId > 0) {
+                // 用户指定券：仅在可用时采用
+                chosen = coupons.stream()
+                        .filter(c -> Boolean.TRUE.equals(c.getUsable()))
+                        .filter(c -> Objects.equals(c.getUserCouponId(), userCouponId))
+                        .findFirst().orElse(null);
+            }
+            if (chosen == null) {
+                // 未指定或指定券不可用：自动匹配抵扣最高的券
+                chosen = coupons.stream().filter(OrderDTO.AvailableCouponVO::getUsable)
+                        .max(java.util.Comparator.comparing(OrderDTO.AvailableCouponVO::getDeductAmount))
+                        .orElse(null);
+            }
+            if (chosen != null) {
+                // 券抵扣不能超过「商品总额扣除满减与会员折扣后的剩余可优惠金额」
+                long maxCoupon = Math.max(0L, normalGoods - promoAmount - levelDiscountAmount);
+                couponAmount = Math.min(chosen.getDeductAmount(), maxCoupon);
+                couponId = chosen.getUserCouponId();
+                couponName = chosen.getName();
+            }
         }
 
-        long afterCoupon = couponBase - couponAmount;
+        long afterCoupon = Math.max(0L, couponBase - couponAmount);
 
         long balance = pointService.balance(userId);
         int centsPerPoint = config.pointDeductCentsPerPoint();
@@ -651,7 +779,7 @@ public class OrderService {
         int appliedPointUsed = applyPoint ? pointUsable : 0;
         long appliedPointAmount = applyPoint ? usableCents : 0;
 
-        long discountAmount = levelDiscountAmount + couponAmount + appliedPointAmount;
+        long discountAmount = promoAmount + levelDiscountAmount + couponAmount + appliedPointAmount;
 
         Store store = storeService.getById(storeId);
         long deliveryFee = 0;
@@ -673,8 +801,11 @@ public class OrderService {
         plan.goodsAmount = goodsAmount;
         plan.couponBase = couponBase;
         plan.levelDiscountAmount = levelDiscountAmount;
+        plan.promoAmount = promoAmount;
+        plan.comboAmount = comboAmount;
         plan.couponAmount = couponAmount;
         plan.couponId = couponId;
+        plan.couponName = couponName;
         plan.pointUsable = pointUsable;
         plan.pointDeductCents = usableCents;
         plan.appliedPointUsed = appliedPointUsed;
@@ -770,6 +901,8 @@ public class OrderService {
         vo.setPointAmount(order.getPointAmount());
         vo.setPointUsed(order.getPointUsed());
         vo.setLevelDiscountAmount(order.getLevelDiscountAmount());
+        vo.setPromoAmount(order.getPromoAmount());
+        vo.setComboAmount(order.getComboAmount());
         vo.setDeliveryFee(order.getDeliveryFee());
         vo.setPayAmount(order.getPayAmount());
         vo.setPickupCode(order.getPickupCode());
@@ -900,8 +1033,11 @@ public class OrderService {
         long goodsAmount;
         long couponBase;
         long levelDiscountAmount;
+        long promoAmount;
+        long comboAmount;
         long couponAmount;
         Long couponId;
+        String couponName;
         int pointUsable;
         long pointDeductCents;
         int appliedPointUsed;

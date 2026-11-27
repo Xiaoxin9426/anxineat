@@ -2,6 +2,7 @@
 .head {
   display: flex; align-items: center; gap: 8rpx;
   padding: 16rpx 24rpx; background: var(--primary); color: #fff;
+  background-image: linear-gradient(135deg, #E4002B 0%, #F03A4E 100%);
 }
 .head-loc { font-size: 28rpx; }
 .head-name { flex: 1; font-size: 26rpx; font-weight: 600; }
@@ -15,28 +16,64 @@
   position: relative;
   padding: 28rpx 12rpx; font-size: 26rpx; color: var(--text);
   text-align: center; line-height: 1.4;
+  transition: background .2s ease, color .2s ease;
 }
-.cat-item.on { background: #fff; color: var(--primary); font-weight: 600; }
+.cat-item.on {
+  background: #fff; color: var(--primary); font-weight: 600;
+  box-shadow: var(--shadow-sm);
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
 .cat-item.on::before {
-  content: ''; position: absolute; left: 0; top: 30%; bottom: 30%;
-  width: 6rpx; background: var(--primary); border-radius: 0 4rpx 4rpx 0;
+  content: ''; position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+  width: 6rpx; height: 40rpx; background: var(--primary); border-radius: 0 6rpx 6rpx 0;
 }
 
 .list-scroll { flex: 1; padding: 0 16rpx; }
 .sec { padding: 12rpx 0 24rpx; }
-.sec-title { padding: 16rpx 8rpx; font-size: 26rpx; font-weight: 600; color: var(--text-sub); }
-.p-card {
-  display: flex; gap: 20rpx; padding: 20rpx 12rpx; background: #fff;
-  border-radius: 16rpx; margin-bottom: 16rpx;
+.sec-title {
+  padding: 16rpx 8rpx; font-size: 26rpx; font-weight: 700;
+  color: var(--text-sub); letter-spacing: .5rpx;
 }
-.p-card.off { opacity: 0.55; }
-.p-img { width: 180rpx; height: 180rpx; border-radius: 16rpx; overflow: hidden; background: #F0F0F3; flex-shrink: 0; }
+
+/* 商品卡：细描边 + 柔和阴影，卡片之间有呼吸感 */
+.p-card {
+  display: flex; gap: 20rpx; padding: 20rpx 16rpx; background: #fff;
+  border-radius: var(--radius-lg); margin-bottom: 18rpx;
+  border: 1rpx solid rgba(20, 20, 32, 0.04);
+  box-shadow: var(--shadow-sm);
+}
+.p-card.off { opacity: 0.5; }
+.p-img {
+  width: 176rpx; height: 176rpx; border-radius: var(--radius); overflow: hidden;
+  background: #F0F0F3; flex-shrink: 0;
+  box-shadow: inset 0 0 0 1rpx rgba(0, 0, 0, 0.03);
+}
 .p-img image { width: 100%; height: 100%; }
 .p-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .p-name { font-size: 28rpx; }
+.p-tags { display: flex; flex-wrap: wrap; gap: 8rpx; margin-top: 8rpx; }
+.p-tag { margin-right: 0; }
 .p-desc { margin-top: 8rpx; line-height: 1.4; }
+.p-origin { text-decoration: line-through; font-size: 22rpx; }
+.combo-card { position: relative; }
+.combo-badge {
+  position: absolute; left: 0; top: 0;
+  padding: 2rpx 12rpx; font-size: 20rpx; color: #fff;
+  background-image: var(--primary-grad);
+  border-radius: var(--radius) 0 var(--radius) 0;
+}
+.combo-add {
+  position: absolute; right: 16rpx; bottom: 20rpx;
+  width: 58rpx; height: 58rpx; border-radius: 50%;
+  background-color: var(--primary);
+  background-image: var(--primary-grad);
+  color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 36rpx; line-height: 1;
+  box-shadow: 0 6rpx 16rpx rgba(228, 0, 43, 0.32);
+}
 .p-meta { margin-top: auto; display: flex; align-items: baseline; gap: 12rpx; }
-.p-price { font-size: 32rpx; }
+.p-price { font-size: 32rpx; letter-spacing: .3rpx; }
 .p-cal, .p-sales { font-size: 22rpx; }
 .p-so { margin-top: 6rpx; color: var(--danger); }
 .pad-bottom { height: 200rpx; }
@@ -44,21 +81,67 @@
 .loading { padding: 24rpx; display: flex; flex-direction: column; gap: 16rpx; }
 .sk-block { height: 200rpx; }
 
+/* 底部购物车栏：深色渐变悬浮，结算按钮品牌渐变 */
 .cart-bar {
   position: fixed; left: 0; right: 0; bottom: 0;
   display: flex; align-items: center; justify-content: space-between;
   padding: 16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom));
-  background: rgba(0,0,0,0.85); color: #fff; z-index: 10;
+  background-image: linear-gradient(180deg, rgba(32, 32, 40, 0.94), rgba(14, 14, 18, 0.97));
+  box-shadow: 0 -10rpx 32rpx rgba(0, 0, 0, 0.20);
+  color: #fff; z-index: 10;
 }
-.cart-bar-l { display: flex; align-items: center; gap: 16rpx; }
+.cart-bar-l { flex: 1; min-width: 0; display: flex; align-items: center; gap: 16rpx; }
 .cart-ico {
   width: 88rpx; height: 88rpx; border-radius: 50%;
-  background: var(--primary); display: flex; align-items: center; justify-content: center;
-  font-size: 40rpx; margin-top: -40rpx; box-shadow: 0 4rpx 16rpx rgba(228,0,43,0.4);
+  background-color: var(--primary);
+  background-image: var(--primary-grad);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 40rpx; margin-top: -40rpx;
+  box-shadow: 0 6rpx 18rpx rgba(228, 0, 43, 0.42);
 }
 .cart-qty { font-size: 28rpx; }
 .cart-sum { font-size: 22rpx; opacity: 0.85; }
-.cart-bar-r {
-  background: var(--primary); padding: 16rpx 32rpx; border-radius: 999rpx;
-  font-size: 28rpx; font-weight: 600;
+.cart-origin { text-decoration: line-through; opacity: 0.55; margin-right: 8rpx; }
+.cart-save { color: var(--accent); font-weight: 600; }
+
+/* 购物车栏里的「当前券」入口：显示券名与抵扣 */
+.cart-coupon {
+  flex-shrink: 0; max-width: 250rpx;
+  display: flex; align-items: center; gap: 4rpx;
+  margin-right: 10rpx; padding: 6rpx 14rpx; border-radius: 999rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.35);
+  font-size: 20rpx; color: var(--accent);
+  overflow: hidden;
 }
+.cp-flag {
+  flex-shrink: 0; padding: 0 6rpx; border-radius: 4rpx;
+  background: var(--accent); color: #5A4500; font-size: 18rpx; font-weight: 600;
+}
+.cp-name {
+  flex: 1; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cp-amt { flex-shrink: 0; }
+.cp-none { color: #9AA0A6; }
+
+.cart-bar-r {
+  flex-shrink: 0;
+  display: flex; align-items: baseline; gap: 10rpx;
+  background-color: var(--primary);
+  background-image: var(--primary-grad);
+  padding: 16rpx 28rpx; border-radius: 999rpx;
+  font-size: 26rpx; font-weight: 600;
+  box-shadow: 0 6rpx 18rpx rgba(228, 0, 43, 0.36);
+}
+.cart-pay { font-size: 32rpx; font-weight: 700; }
+
+/* 优惠券弹层（与确认页一致） */
+.cp {
+  display: flex; align-items: center; gap: 20rpx; padding: 20rpx;
+  background: #FFF7E6; border-radius: var(--radius);
+  margin: 16rpx 0; border: 2rpx solid transparent;
+}
+.cp.on { border-color: var(--primary); }
+.cp.disabled { opacity: 0.6; }
+.cp-amt { width: 140rpx; text-align: center; font-size: 36rpx; }
+.cp-info { flex: 1; min-width: 0; }

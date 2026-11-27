@@ -54,6 +54,11 @@ public class StoreService {
         return hoursMapper.selectByStore(storeId);
     }
 
+    /** 可选城市列表（已上线门店去重） */
+    public List<String> cities() {
+        return storeMapper.selectCities();
+    }
+
     public List<Store> listAll() {
         return storeMapper.selectAllAvailable(null);
     }

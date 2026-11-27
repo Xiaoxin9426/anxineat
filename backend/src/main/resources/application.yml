@@ -59,6 +59,25 @@ anxineat:
       mch-serial-no: ${WECHAT_MCH_SERIAL_NO:}
       private-key-path: ${WECHAT_PRIVATE_KEY_PATH:}
       notify-url: ${WECHAT_NOTIFY_URL:}
+  # 阿里云 OSS：非结构化资源（商品图 / 套餐图 / Banner）存储。
+  # Bucket 需设为「公共读」；AccessKey 只从环境变量注入，切勿写入仓库或日志。
+  oss:
+    enabled: ${OSS_ENABLED:false}
+    endpoint: ${OSS_ENDPOINT:}
+    bucket: ${OSS_BUCKET:}
+    access-key-id: ${OSS_ACCESS_KEY_ID:}
+    access-key-secret: ${OSS_ACCESS_KEY_SECRET:}
+    # 公共读访问域名（可填 CDN 自定义域名）；留空则用 https://{bucket}.{endpoint}
+    public-host: ${OSS_PUBLIC_HOST:}
+    dir-prefix: ${OSS_DIR_PREFIX:anxineat/}
+
+  # 腾讯位置服务：逆地理编码（经纬度 → 省/市/区/地址），用于定位匹配附近门店。
+  # Key 在腾讯位置服务控制台创建（WebService API 类型），只从环境变量注入。
+  map:
+    tencent-key: ${TENCENT_MAP_KEY:}
+    # 逆地理结果本地缓存时长（分钟），避免同一点位重复调用消耗配额
+    cache-minutes: 10
+
   # 开发模式：手机号登录验证码固定为 1234（并写入日志），无需短信服务
   dev-mode: true
 

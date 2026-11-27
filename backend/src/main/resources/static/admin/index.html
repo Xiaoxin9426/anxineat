@@ -167,12 +167,19 @@ table{border-collapse:collapse;width:100%}
 .bar-val{width:36px;flex:none;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
 
 /* ---------------- 数据看板：趋势图 / 热销 ---------------- */
-.trend-chart{display:flex;align-items:flex-end;gap:10px;height:180px;padding-top:8px}
-.trend-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0}
-.trend-val{font-size:11px;color:var(--text-2);font-variant-numeric:tabular-nums;margin-bottom:6px;white-space:nowrap}
-.trend-bar{flex:1;width:60%;max-width:34px;background:linear-gradient(180deg,#FF6B81,#E4002B);border-radius:6px 6px 0 0;transition:height .5s cubic-bezier(.4,0,.2,1);min-height:2px}
-.trend-x{font-size:12px;color:var(--text-1);margin-top:8px;font-variant-numeric:tabular-nums}
-.trend-sub{font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.trend-wrap{width:100%}
+.trend-svg{width:100%;height:auto;display:block;overflow:visible}
+.grid-line{stroke:#EEF0F3;stroke-width:1;shape-rendering:crispEdges}
+.axis-x{font-size:12px;fill:#6B7280;font-variant-numeric:tabular-nums}
+.axis-y{font-size:11px;fill:#9AA0A6;text-anchor:end;font-variant-numeric:tabular-nums}
+.trend-line{fill:none;stroke:#E4002B;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.trend-area{fill:url(#trendGrad)}
+.trend-dot{fill:#fff;stroke:#E4002B;stroke-width:2;transition:r .15s ease,stroke-width .15s ease;cursor:pointer}
+.trend-dot:hover{r:6.5;stroke-width:3}
+.trend-dot-last{fill:#E4002B;stroke:#fff;stroke-width:2}
+.trend-dot-last:hover{r:7}
+.trend-label-last{font-size:12px;font-weight:700;fill:#E4002B;font-variant-numeric:tabular-nums}
+.trend-empty{color:#9AA0A6;font-size:13px;padding:28px 0;text-align:center}
 .top-row{display:flex;align-items:center;gap:12px;padding:11px 4px;border-bottom:1px solid #F2F3F5}
 .top-row:last-child{border-bottom:none}
 .top-rank{width:24px;height:24px;flex:none;border-radius:50%;background:#E4002B;color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}
@@ -347,6 +354,10 @@ tr.row-new td:first-child{box-shadow:inset 3px 0 0 var(--primary)}
 .form-item label{font-size:13px;color:var(--text-2);font-weight:500}
 .form-item .hint{font-size:11px;color:var(--muted)}
 .check-row{display:flex;gap:16px;flex-wrap:wrap;padding-top:4px}
+/* 优惠券适用范围多选列表 */
+.scope-list{max-height:220px;overflow-y:auto;border:1px solid #E5E7EB;border-radius:8px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:10px 20px;background:#FCFCFD}
+.scope-opt{display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap;cursor:pointer}
+.scope-opt input{margin:0}
 .check-row label{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text);cursor:pointer}
 .check-row input{width:15px;height:15px;accent-color:var(--primary)}
 
@@ -551,6 +562,8 @@ const MENU = [
   { key: 'orders',   name: '订单管理', icon: '☰' },
   { key: 'products', name: '商品管理', icon: '☕' },
   { key: 'categories', name: '分类管理', icon: '🏷' },
+  { key: 'tags',     name: '标签管理', icon: '🔖' },
+  { key: 'combos',   name: '套餐管理', icon: '🍱' },
   { key: 'stores',   name: '门店配置', icon: '🏪' },
   { key: 'coupons',  name: '优惠券',   icon: '🎟' },
   { key: 'configs',  name: '系统配置', icon: '⚙' }
@@ -597,6 +610,46 @@ function fmtMoney(fen) {
 /** 用于 <input value> 的元字符串：1600 → "16.00" */
 function yuanInputValue(fen) {
   return fenToYuan(fen).toFixed(2);
+}
+
+/**
+ * 图片上传到阿里云 OSS：选文件 → POST /api/admin/upload（multipart）→ 回填 URL 与预览。
+ * multipart 不能复用 request()（它固定发 JSON），所以这里直接用 fetch。
+ */
+function uploadImage(targetId, dir) {
+  const picker = document.createElement('input');
+  picker.type = 'file';
+  picker.accept = 'image/jpeg,image/png,image/webp,image/gif';
+  picker.onchange = async () => {
+    const f = picker.files && picker.files[0];
+    if (!f) return;
+    if (f.size > 5 * 1024 * 1024) { toast('图片不能超过 5MB', 'error'); return; }
+    const fd = new FormData();
+    fd.append('file', f);
+    if (dir) fd.append('dir', dir);
+    showLoading('上传中…');
+    try {
+      const res = await fetch(API_BASE + '/api/admin/upload', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + state.token },
+        body: fd
+      });
+      const json = await res.json();
+      if (json.code === 1002) { handleUnauthorized(json.message); return; }
+      if (json.code !== 0) { toast(json.message || '上传失败', 'error'); return; }
+      const url = json.data && json.data.url;
+      const input = document.getElementById(targetId);
+      if (input) input.value = url || '';
+      const pv = document.getElementById(targetId + '_preview');
+      if (pv) { pv.src = url || ''; pv.style.display = url ? 'block' : 'none'; }
+      toast('图片已上传', 'success');
+    } catch (e) {
+      toast('上传失败，请确认后端已启动', 'error');
+    } finally {
+      hideLoading();
+    }
+  };
+  picker.click();
 }
 
 /** HTML 转义，防止后端数据中的特殊字符破坏结构（XSS） */
@@ -876,6 +929,8 @@ const VIEWS = {
   orders:   { title: '订单管理', render: renderOrders,   load: loadOrders },
   products: { title: '商品管理', render: renderProducts, load: loadProducts },
   categories: { title: '分类管理', render: renderCategories, load: loadCategories },
+  tags:     { title: '标签管理', render: renderTags,     load: loadTags },
+  combos:   { title: '套餐管理', render: renderCombos,   load: loadCombos },
   stores:   { title: '门店配置', render: renderStores,   load: loadStores },
   coupons:  { title: '优惠券管理', render: renderCoupons, load: loadCoupons },
   configs:  { title: '系统配置', render: renderConfigs,  load: loadConfigs }
@@ -960,9 +1015,11 @@ function renderOverview(data) {
     </div>
 
     <div class="card">
-      <div class="card-head"><h2>近 7 日销售趋势<span class="sub">销售额 / 订单数</span></h2></div>
+      <div class="card-head">
+        <h2>近 7 日销售趋势<span class="sub">销售额（悬停查看当日订单数）</span></h2>
+      </div>
       <div class="card-body">
-        <div class="trend-chart">${renderTrend(data.trend7d)}</div>
+        <div class="trend-wrap">${renderTrend(data.trend7d)}</div>
       </div>
     </div>
 
@@ -974,20 +1031,90 @@ function renderOverview(data) {
     </div>`;
 }
 
+/** 取一个「好看」的刻度步长（1/2/5 × 10^n） */
+function niceStep(raw) {
+  const base = Math.max(raw, 1);
+  const pow = Math.pow(10, Math.floor(Math.log10(base)));
+  const n = base / pow;
+  const nice = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+  return nice * pow;
+}
+
+/** Y 轴金额标签：分 → 元；过万显示「x万」 */
+function moneyAxis(fen) {
+  const yuan = fenToYuan(fen);
+  if (yuan >= 10000) return (yuan / 10000).toFixed(1).replace(/\.0$/, '') + '万';
+  return yuan.toFixed(0);
+}
+
+/**
+ * 近 7 日销售趋势：SVG 折线图（零外部依赖）。
+ * 单序列（销售额）→ 只用一条 Y 轴；订单数放入悬停提示，避免双轴误读。
+ */
 function renderTrend(trend) {
   const list = trend || [];
-  const tMax = Math.max(1, ...list.map(t => Number(t.salesAmount || 0)));
-  if (!list.length) return '<div class="muted">暂无数据</div>';
-  return list.map(t => {
-    const amt = Number(t.salesAmount || 0);
-    const h = Math.max(2, Math.round(amt / tMax * 100));
-    return `<div class="trend-col" title="${esc(t.date)}：¥${fenToYuan(amt).toFixed(2)} / ${Number(t.orderCount || 0)}单">
-      <div class="trend-val">¥${fenToYuan(amt).toFixed(0)}</div>
-      <div class="trend-bar" style="height:${h}%"></div>
-      <div class="trend-x">${esc(t.date)}</div>
-      <div class="trend-sub">${Number(t.orderCount || 0)}单</div>
-    </div>`;
+  if (!list.length) return '<div class="trend-empty">暂无数据</div>';
+
+  const W = 760, H = 260;
+  const padL = 58, padR = 18, padT = 22, padB = 36;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const n = list.length;
+
+  const vals = list.map(t => Number(t.salesAmount || 0));
+  const maxV = Math.max(1, ...vals);
+  const step = niceStep(maxV / 4);
+  const yMax = Math.max(step, Math.ceil(maxV / step) * step);
+
+  const xAt = i => padL + (n === 1 ? plotW / 2 : (plotW * i) / (n - 1));
+  const yAt = v => padT + plotH - (v / yMax) * plotH;
+
+  const pts = vals.map((v, i) => [xAt(i), yAt(v)]);
+  const linePath = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+  const baseline = (padT + plotH).toFixed(1);
+  const areaPath = `${linePath} L ${pts[n - 1][0].toFixed(1)},${baseline} L ${pts[0][0].toFixed(1)},${baseline} Z`;
+
+  // 水平网格 + Y 轴刻度
+  let grid = '';
+  for (let i = 0; i <= 4; i++) {
+    const v = (yMax / 4) * i;
+    const yy = yAt(v).toFixed(1);
+    grid += `<line class="grid-line" x1="${padL}" y1="${yy}" x2="${W - padR}" y2="${yy}"/>`;
+    grid += `<text class="axis-y" x="${padL - 10}" y="${yy}" dy="4">${moneyAxis(v)}</text>`;
+  }
+
+  // X 轴日期
+  const xLabels = list.map((t, i) =>
+    `<text class="axis-x" x="${xAt(i).toFixed(1)}" y="${H - 12}" text-anchor="middle">${esc(t.date)}</text>`
+  ).join('');
+
+  // 数据点（悬停原生提示：日期 / 金额 / 订单数）
+  const dots = list.map((t, i) => {
+    const isLast = i === n - 1;
+    const tip = `${esc(t.date)}：¥${fenToYuan(Number(t.salesAmount || 0)).toFixed(2)} / ${Number(t.orderCount || 0)} 单`;
+    return `<circle class="trend-dot${isLast ? ' trend-dot-last' : ''}" cx="${pts[i][0].toFixed(1)}" cy="${pts[i][1].toFixed(1)}" r="${isLast ? 5 : 4.5}">
+      <title>${tip}</title>
+    </circle>`;
   }).join('');
+
+  // 只直接标注最后一天，避免每个点都写数字
+  const lastAmt = Number(list[n - 1].salesAmount || 0);
+  const lastLabel = `<text class="trend-label-last" x="${pts[n - 1][0].toFixed(1)}" y="${(pts[n - 1][1] - 11).toFixed(1)}" text-anchor="middle">¥${fenToYuan(lastAmt).toFixed(0)}</text>`;
+
+  return `<svg class="trend-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="近 7 日销售趋势折线图">
+    <defs>
+      <linearGradient id="trendGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#E4002B" stop-opacity="0.20"/>
+        <stop offset="100%" stop-color="#E4002B" stop-opacity="0"/>
+      </linearGradient>
+    </defs>
+    ${grid}
+    <path class="trend-area" d="${areaPath}"/>
+    <path class="trend-line" d="${linePath}"/>
+    ${dots}
+    ${lastLabel}
+    ${xLabels}
+  </svg>`;
 }
 
 function renderTopProducts(tops) {
@@ -1368,9 +1495,10 @@ async function saveSkuStock(skuId) {
 
 /** 打开商品详情编辑弹窗（基础信息 / 杯型SKU / 甜度冰度规格 / 小料）。productId 为空 = 新建商品 */
 async function openProductDetailModal(productId) {
-  let detail, cats;
+  let detail, cats, tags;
   try {
     cats = await request('GET', '/api/admin/categories', null, { silent: true }) || [];
+    tags = await request('GET', '/api/admin/tags', null, { silent: true }) || [];
     if (productId) {
       detail = await request('GET', `/api/admin/product/${productId}/detail`, null, { silent: true });
     } else {
@@ -1409,9 +1537,14 @@ async function openProductDetailModal(productId) {
             <option value="0"${Number(d.status) === 0 ? ' selected' : ''}>下架</option>
           </select>
         </div>
-        <div class="form-item">
-          <label>图片 URL</label>
-          <input class="input" id="pd_image" value="${esc(d.image || '')}" placeholder="https://...">
+        <div class="form-item full">
+          <label>商品图片</label>
+          <div style="display:flex;gap:10px;align-items:center">
+            <input class="input" id="pd_image" value="${esc(d.image || '')}" placeholder="点击「上传」或手填 URL" style="flex:1">
+            <button class="btn btn-sm" type="button" data-act="upload-image" data-target="pd_image" data-dir="product">上传图片</button>
+            <img id="pd_image_preview" src="${d.image ? esc(d.image) : ''}" alt=""
+                 style="width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid #eee;${d.image ? '' : 'display:none'}">
+          </div>
         </div>
         <div class="form-item">
           <label>卡路里(kcal)</label>
@@ -1438,6 +1571,14 @@ async function openProductDetailModal(productId) {
       <h4 class="pd-sec">小料</h4>
       <div id="pd_toppings">${topRows}</div>
       <button class="btn btn-sm btn-ghost" id="pd_add_top" type="button">+ 添加小料</button>
+
+      <h4 class="pd-sec">商品标签<span class="hint">菜单卡片角标，前端最多展示 2 个</span></h4>
+      ${productId ? `<div id="pd_tags" style="display:flex;flex-wrap:wrap;gap:14px">
+        ${(Array.isArray(tags) ? tags : []).map(t => `<label style="display:flex;align-items:center;gap:4px;font-size:13px">
+          <input type="checkbox" value="${t.id}"${(d.tagIds || []).includes(t.id) ? ' checked' : ''}>
+          <span class="tag" style="background:${esc(t.color)}1A;color:${esc(t.color)}">${esc(t.name)}</span>
+        </label>`).join('') || '<span class="muted" style="font-size:12px">暂无标签，请先到「标签管理」创建</span>'}
+      </div>` : '<div class="muted" style="font-size:12px">请先保存商品，再编辑以设置标签</div>'}
     </div>`;
   const foot = `
     <button class="btn" data-act="close-modal">取消</button>
@@ -1600,6 +1741,12 @@ async function saveProductDetail(productId) {
   if (!body.name) { toast('请填写商品名称', 'error'); return; }
   if (productId) body.id = Number(productId);
   await request('POST', '/api/admin/product/detail', body, { loadingText: '保存中…' });
+  // 标签关联（仅编辑已有商品时可打标）
+  const tagBox = document.getElementById('pd_tags');
+  if (productId && tagBox) {
+    const tagIds = Array.from(tagBox.querySelectorAll('input:checked')).map(el => Number(el.value));
+    await request('POST', `/api/admin/product/${productId}/tags`, { tagIds }, { silent: true });
+  }
   toast(productId ? '商品详情已保存' : '商品已创建，已自动上架到所有启用门店', 'success');
   closeModal();
   await loadProducts();
@@ -1737,6 +1884,310 @@ async function deleteCategory(id) {
   await loadCategories();
 }
 
+/* ========================= 6.3.1 标签管理 ========================= */
+
+let tagList = [];
+
+async function loadTags() {
+  $view().innerHTML = skeletonCards();
+  let list;
+  try {
+    list = await request('GET', '/api/admin/tags', null, { silent: true }) || [];
+  } catch (e) {
+    $view().innerHTML = errorBlock('标签加载失败', e && e.message);
+    return;
+  }
+  tagList = Array.isArray(list) ? list : [];
+  renderTags(tagList);
+}
+
+function renderTags(list) {
+  const rows = list.map(t => `
+    <tr>
+      <td><span class="tag" style="background:${esc(t.color)}1A;color:${esc(t.color)}">${esc(t.name)}</span></td>
+      <td class="muted">${esc(t.color)}</td>
+      <td>${t.sort == null ? 0 : t.sort}</td>
+      <td class="t-center">${Number(t.status) === 1
+        ? '<span class="tag tag-success">启用</span>'
+        : '<span class="tag tag-gray">停用</span>'}</td>
+      <td class="t-right t-nowrap">
+        <button class="btn btn-sm" data-act="tag-edit" data-id="${t.id}">编辑</button>
+        <button class="btn btn-sm ${Number(t.status) === 1 ? 'btn-danger' : ''}"
+                data-act="tag-toggle" data-id="${t.id}" data-val="${Number(t.status) === 1 ? 0 : 1}">
+          ${Number(t.status) === 1 ? '停用' : '启用'}</button>
+      </td>
+    </tr>`).join('');
+
+  $view().innerHTML = `
+    <div class="card">
+      <div class="card-head">
+        <h2>商品标签<span class="sub">共 ${list.length} 个</span></h2>
+        <div class="spacer"></div>
+        <button class="btn btn-primary" data-act="tag-new">+ 新建标签</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th style="min-width:140px">标签</th>
+            <th style="width:110px">颜色</th>
+            <th style="width:80px">排序</th>
+            <th class="t-center" style="width:90px">状态</th>
+            <th class="t-right" style="width:180px">操作</th>
+          </tr></thead>
+          <tbody>${list.length ? rows : `<tr><td colspan="5">${emptyBlock('暂无标签', '点击右上角新建')}</td></tr>`}</tbody>
+        </table>
+      </div>
+      <div class="card-body muted" style="font-size:12px">
+        提示：标签用于菜单卡片角标（新品/推荐/低糖等），在「商品管理 → 编辑详情」中给商品勾选标签。
+      </div>
+    </div>`;
+}
+
+function openTagModal(tag) {
+  const t = tag || { id: null, name: '', color: '#FF6B35', sort: 0, status: 1 };
+  openModal(t.id ? '编辑标签' : '新建标签', `
+    <div class="form-grid">
+      <div class="form-item">
+        <label>标签名称</label>
+        <input class="input" id="tagName" value="${esc(t.name || '')}" maxlength="8" placeholder="如 新品">
+      </div>
+      <div class="form-item">
+        <label>展示颜色</label>
+        <input class="input" id="tagColor" type="color" value="${esc(t.color || '#FF6B35')}" style="height:34px;padding:2px">
+      </div>
+      <div class="form-item">
+        <label>排序（越小越靠前）</label>
+        <input class="input" id="tagSort" type="number" value="${t.sort == null ? 0 : t.sort}">
+      </div>
+    </div>`, `
+    <button class="btn" data-act="close-modal">取消</button>
+    <button class="btn btn-primary" data-act="tag-save" data-id="${t.id || ''}">保存</button>`);
+}
+
+async function saveTag(id) {
+  const body = {
+    id: id ? Number(id) : undefined,
+    name: (document.getElementById('tagName').value || '').trim(),
+    color: document.getElementById('tagColor').value || '#FF6B35',
+    sort: Number(document.getElementById('tagSort').value) || 0,
+    status: 1
+  };
+  if (!body.name) return toast('请填写标签名称', 'error');
+  await request('POST', '/api/admin/tag', body, { loadingText: '保存中…' });
+  closeModal();
+  toast('标签已保存', 'success');
+  await loadTags();
+}
+
+async function toggleTag(id, status) {
+  const t = tagList.find(x => String(x.id) === String(id));
+  if (!t) return;
+  await request('POST', '/api/admin/tag', {
+    id: t.id, name: t.name, color: t.color, sort: t.sort, status: Number(status)
+  }, { loadingText: '处理中…' });
+  toast(Number(status) === 1 ? '已启用' : '已停用', 'success');
+  await loadTags();
+}
+
+/* ========================= 6.3.2 套餐管理 ========================= */
+
+let comboList = [];
+
+async function loadCombos() {
+  $view().innerHTML = skeletonCards();
+  let list;
+  try {
+    list = await request('GET', '/api/admin/combos', null, { silent: true }) || [];
+  } catch (e) {
+    $view().innerHTML = errorBlock('套餐加载失败', e && e.message);
+    return;
+  }
+  comboList = Array.isArray(list) ? list : [];
+  renderCombos(comboList);
+}
+
+function renderCombos(list) {
+  const rows = list.map(c => {
+    const items = (c.items || []).map(it => `商品#${it.productId} ×${it.quantity}`).join('，') || '未配置子项';
+    return `
+    <tr>
+      <td>
+        <div class="strong">${esc(c.name)}</div>
+        <div class="muted" style="font-size:12px;margin-top:2px">${esc(c.description || '')}</div>
+        <div class="muted" style="font-size:12px">子项：${esc(items)}</div>
+      </td>
+      <td class="t-right">${fmtMoney(c.comboPrice)}</td>
+      <td class="t-right muted">${fmtMoney(c.minComboPrice)}</td>
+      <td class="t-center">${Number(c.status) === 1
+        ? '<span class="tag tag-success">上架</span>'
+        : '<span class="tag tag-gray">下架</span>'}</td>
+      <td class="t-right t-nowrap">
+        <button class="btn btn-sm" data-act="combo-edit" data-id="${c.id}">编辑</button>
+        <button class="btn btn-sm btn-danger" data-act="combo-delete" data-id="${c.id}">删除</button>
+      </td>
+    </tr>`;
+  }).join('');
+
+  $view().innerHTML = `
+    <div class="card">
+      <div class="card-head">
+        <h2>套餐管理<span class="sub">共 ${list.length} 个</span></h2>
+        <div class="spacer"></div>
+        <button class="btn btn-primary" data-act="combo-new">+ 新建套餐</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th style="min-width:260px">套餐</th>
+            <th class="t-right" style="width:110px">套餐价</th>
+            <th class="t-right" style="width:120px">单点合计</th>
+            <th class="t-center" style="width:90px">状态</th>
+            <th class="t-right" style="width:170px">操作</th>
+          </tr></thead>
+          <tbody>${list.length ? rows : `<tr><td colspan="5">${emptyBlock('暂无套餐', '点击右上角新建')}</td></tr>`}</tbody>
+        </table>
+      </div>
+      <div class="card-body muted" style="font-size:12px">
+        说明：套餐价必须低于子项单点合计；子项锁定杯型，下单时按子项出杯、按套餐价结算。
+      </div>
+    </div>`;
+}
+
+async function openComboModal(combo) {
+  let cats = [], products = [];
+  const q = state.storeId ? `?storeId=${state.storeId}` : '';
+  try {
+    cats = await request('GET', '/api/admin/categories', null, { silent: true }) || [];
+    products = await request('GET', `/api/admin/products${q}`, null, { silent: true }) || [];
+  } catch (e) {
+    toast('加载商品/分类失败', 'error');
+    return;
+  }
+  const c = combo || { id: null, name: '', description: '', categoryId: (cats[0] && cats[0].id) || null, comboPrice: 0, sort: 0, status: 1, items: [{}] };
+  state._comboForm = { products: Array.isArray(products) ? products : [], cats: Array.isArray(cats) ? cats : [] };
+
+  const catOpts = state._comboForm.cats.map(x =>
+    `<option value="${x.id}"${String(c.categoryId) === String(x.id) ? ' selected' : ''}>${esc(x.name)}</option>`).join('');
+  const itemRows = (c.items || [{}]).map(it => comboItemRowHtml(it)).join('');
+
+  openModal(c.id ? '编辑套餐' : '新建套餐', `
+    <div class="form-scroll">
+      <div class="form-grid">
+        <div class="form-item full">
+          <label>套餐名称</label>
+          <input class="input" id="cb_name" value="${esc(c.name || '')}" placeholder="如 柠檬水双杯套餐">
+        </div>
+        <div class="form-item full">
+          <label>套餐描述</label>
+          <input class="input" id="cb_desc" value="${esc(c.description || '')}" placeholder="选填">
+        </div>
+        <div class="form-item full">
+          <label>套餐图片</label>
+          <div style="display:flex;gap:10px;align-items:center">
+            <input class="input" id="cb_image" value="${esc(c.image || '')}" placeholder="点击「上传」或手填 URL" style="flex:1">
+            <button class="btn btn-sm" type="button" data-act="upload-image" data-target="cb_image" data-dir="combo">上传图片</button>
+            <img id="cb_image_preview" src="${c.image ? esc(c.image) : ''}" alt=""
+                 style="width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid #eee;${c.image ? '' : 'display:none'}">
+          </div>
+        </div>
+        <div class="form-item">
+          <label>所属分类</label>
+          <select class="select" id="cb_cat">${catOpts || '<option value="">无分类</option>'}</select>
+        </div>
+        <div class="form-item">
+          <label>套餐价（元）</label>
+          <input class="input input-money" id="cb_price" type="number" step="0.01" min="0" value="${yuanInputValue(c.comboPrice)}">
+        </div>
+        <div class="form-item">
+          <label>排序</label>
+          <input class="input" id="cb_sort" type="number" value="${c.sort == null ? 0 : c.sort}">
+        </div>
+        <div class="form-item">
+          <label>上架状态</label>
+          <select class="select" id="cb_status">
+            <option value="1"${Number(c.status) !== 0 ? ' selected' : ''}>上架</option>
+            <option value="0"${Number(c.status) === 0 ? ' selected' : ''}>下架</option>
+          </select>
+        </div>
+      </div>
+      <h4 class="pd-sec">套餐子项 <button class="btn btn-sm" data-act="combo-item-add">+ 添加子项</button></h4>
+      <div id="cb_items">${itemRows}</div>
+    </div>`, `
+    <button class="btn" data-act="close-modal">取消</button>
+    <button class="btn btn-primary" data-act="combo-save" data-id="${c.id || ''}">保存</button>`);
+}
+
+/** 单个套餐子项行：商品下拉 + SKU 下拉 + 数量 */
+function comboItemRowHtml(it) {
+  const prods = (state._comboForm && state._comboForm.products) || [];
+  const prodOpts = prods.map(p => `<option value="${p.id}"${String(it.productId) === String(p.id) ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
+  const p = prods.find(x => String(x.id) === String(it.productId));
+  const skus = (p && p.skus) || [];
+  const skuOpts = skus.map(s => `<option value="${s.id}"${String(it.skuId) === String(s.id) ? ' selected' : ''}>${esc(s.cupSize)} ${fmtMoney(s.price)}</option>`).join('');
+  return `
+    <div class="pd-row cb-item-row">
+      <select class="select input-sm cb-p" data-f="productId" style="flex:1">${prodOpts || '<option value="">无商品</option>'}</select>
+      <select class="select input-sm cb-s" data-f="skuId" style="width:150px">${skuOpts || '<option value="">先选商品</option>'}</select>
+      <input class="input input-sm" data-f="quantity" type="number" min="1" value="${it.quantity || 1}" style="width:72px">
+      <button class="btn btn-sm btn-danger" data-act="combo-item-del">×</button>
+    </div>`;
+}
+
+/** 切换子项商品时刷新其 SKU 下拉 */
+function refreshComboSkuSelect(row) {
+  const prods = (state._comboForm && state._comboForm.products) || [];
+  const pid = row.querySelector('[data-f="productId"]').value;
+  const p = prods.find(x => String(x.id) === String(pid));
+  const skuSel = row.querySelector('[data-f="skuId"]');
+  const skus = (p && p.skus) || [];
+  skuSel.innerHTML = skus.length
+    ? skus.map(s => `<option value="${s.id}">${esc(s.cupSize)} ${fmtMoney(s.price)}</option>`).join('')
+    : '<option value="">先选商品</option>';
+}
+
+async function saveCombo(id) {
+  const rows = Array.from(document.querySelectorAll('#cb_items .cb-item-row'));
+  const items = rows.map(r => ({
+    productId: Number(r.querySelector('[data-f="productId"]').value) || null,
+    skuId: Number(r.querySelector('[data-f="skuId"]').value) || null,
+    quantity: Number(r.querySelector('[data-f="quantity"]').value) || 1
+  })).filter(x => x.productId && x.skuId);
+
+  const body = {
+    id: id ? Number(id) : undefined,
+    name: (document.getElementById('cb_name').value || '').trim(),
+    description: (document.getElementById('cb_desc').value || '').trim(),
+    image: (document.getElementById('cb_image').value || '').trim(),
+    categoryId: Number(document.getElementById('cb_cat').value) || null,
+    comboPrice: yuanToFen(document.getElementById('cb_price').value),
+    sort: Number(document.getElementById('cb_sort').value) || 0,
+    status: Number(document.getElementById('cb_status').value),
+    items
+  };
+  if (!body.name) return toast('请填写套餐名称', 'error');
+  if (!body.categoryId) return toast('请选择所属分类', 'error');
+  if (!items.length) return toast('请至少添加一个子项（含杯型）', 'error');
+  try {
+    const saved = await request('POST', '/api/admin/combo', body, { loadingText: '保存中…' });
+    // 新建套餐后自动在当前门店上架
+    if (!body.id && saved && saved.id && state.storeId) {
+      await request('POST', `/api/admin/store/${state.storeId}/combo/${saved.id}/flag`, { onSale: 1, soldOut: 0 }, { silent: true }).catch(() => {});
+    }
+    closeModal();
+    toast('套餐已保存', 'success');
+    await loadCombos();
+  } catch (e) {
+    // request 已 toast 业务错误（如套餐价不低于单点合计）
+  }
+}
+
+async function deleteCombo(id) {
+  if (!confirm('确定删除该套餐吗？该操作不可恢复。')) return;
+  await request('DELETE', `/api/admin/combo/${id}`, null, { loadingText: '删除中…' });
+  toast('套餐已删除', 'success');
+  await loadCombos();
+}
+
 /* ========================= 6.4 门店配置 ========================= */
 
 async function loadStores() {
@@ -1782,6 +2233,8 @@ function renderStores(list) {
                  value="${yuanInputValue(s.freeDeliveryThreshold)}" data-store="${s.id}" data-field="freeDeliveryThreshold"></td>
       <td class="t-right t-nowrap">
         <button class="btn btn-sm btn-primary" data-act="store-save" data-id="${s.id}">保存</button>
+        <button class="btn btn-sm btn-ghost" data-act="store-tiers" data-id="${s.id}">满减</button>
+        <button class="btn btn-sm btn-ghost" data-act="store-slots" data-id="${s.id}">时段</button>
       </td>
     </tr>`).join('');
 
@@ -1802,7 +2255,7 @@ function renderStores(list) {
             <th style="min-width:110px">配送费(元)</th>
             <th style="min-width:110px">起送价(元)</th>
             <th style="min-width:132px">满额免配送费(元)</th>
-            <th class="t-right" style="min-width:80px">操作</th>
+            <th class="t-right" style="min-width:230px">操作</th>
           </tr></thead>
           <tbody>
             ${list.length ? rows : `<tr><td colspan="8">${emptyBlock('暂无门店', '请检查账号权限')}</td></tr>`}
@@ -1830,6 +2283,149 @@ async function saveStore(id) {
   if (Array.isArray(list)) state.stores = list;
   renderShell();
   await loadStores();
+}
+
+/** 门店阶梯满减弹窗 */
+async function openStoreTiersModal(storeId) {
+  let tiers = [];
+  try {
+    tiers = await request('GET', `/api/admin/store/${storeId}/tiers`, null, { silent: true }) || [];
+  } catch (e) {
+    toast('加载满减档失败', 'error');
+    return;
+  }
+  const rows = (Array.isArray(tiers) ? tiers : []).map(t => tierRowHtml(t)).join('');
+  openModal('门店阶梯满减', `
+    <div class="muted" style="font-size:12px;margin-bottom:10px">
+      订单满额自动减免，无需领券；多档命中取最高档，不累加。基数 = 商品 + 小料小计（不含配送费）。
+    </div>
+    <div id="tier_rows">${rows || tierRowHtml({})}</div>
+    <button class="btn btn-sm" data-act="tier-add" style="margin-top:10px">+ 添加档位</button>
+  `, `
+    <button class="btn" data-act="close-modal">取消</button>
+    <button class="btn btn-primary" data-act="tier-save" data-id="${storeId}">保存</button>`);
+}
+
+function tierRowHtml(t) {
+  t = t || {};
+  return `
+    <div class="pd-row tier-row" ${t.id ? `data-tier-id="${t.id}"` : ''}>
+      <span class="muted" style="font-size:12px;width:34px">满</span>
+      <input class="input input-sm input-money" data-f="threshold" type="number" step="0.01" min="0" value="${yuanInputValue(t.threshold)}" style="width:96px">
+      <span class="muted" style="font-size:12px">减</span>
+      <input class="input input-sm input-money" data-f="discount" type="number" step="0.01" min="0" value="${yuanInputValue(t.discount)}" style="width:96px">
+      <select class="select input-sm" data-f="channel" style="width:96px">
+        <option value="ALL"${t.channel !== 'PICKUP' && t.channel !== 'DELIVERY' ? ' selected' : ''}>全部</option>
+        <option value="PICKUP"${t.channel === 'PICKUP' ? ' selected' : ''}>自取</option>
+        <option value="DELIVERY"${t.channel === 'DELIVERY' ? ' selected' : ''}>外卖</option>
+      </select>
+      <label class="switch"><input type="checkbox" data-f="enabled" ${Number(t.enabled) !== 0 ? 'checked' : ''}><span></span></label>
+      <button class="btn btn-sm btn-danger" data-act="tier-del">×</button>
+    </div>`;
+}
+
+async function saveStoreTiers(storeId) {
+  const rows = Array.from(document.querySelectorAll('#tier_rows .tier-row'));
+  const tiers = rows.map(r => ({
+    id: r.dataset.tierId ? Number(r.dataset.tierId) : undefined,
+    threshold: yuanToFen(r.querySelector('[data-f="threshold"]').value),
+    discount: yuanToFen(r.querySelector('[data-f="discount"]').value),
+    channel: r.querySelector('[data-f="channel"]').value,
+    enabled: r.querySelector('[data-f="enabled"]').checked ? 1 : 0
+  })).filter(t => t.threshold > 0 && t.discount > 0);
+  for (const t of tiers) {
+    if (t.discount >= t.threshold) return toast('立减金额必须小于门槛金额', 'error');
+  }
+  await request('POST', `/api/admin/store/${storeId}/tiers`, tiers, { loadingText: '保存中…' });
+  closeModal();
+  toast('满减档已保存', 'success');
+}
+
+/** 门店预约时段容量 + 占用看板 */
+async function openStoreSlotsModal(storeId) {
+  const today = new Date();
+  const fmt = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const date = fmt(today);
+  let cap = null;
+  try {
+    cap = await request('GET', `/api/admin/store/${storeId}/slotCapacity`, null, { silent: true });
+  } catch (e) {}
+  const c = cap || { slotMinutes: 30, slotLimit: 40, enabled: 1 };
+
+  openModal('预约时段容量', `
+    <h4 class="pd-sec">容量配置</h4>
+    <div class="form-grid">
+      <div class="form-item">
+        <label>时段粒度</label>
+        <select class="select" id="slot_minutes">
+          <option value="15"${Number(c.slotMinutes) === 15 ? ' selected' : ''}>15 分钟</option>
+          <option value="30"${Number(c.slotMinutes) === 30 ? ' selected' : ''}>30 分钟</option>
+          <option value="60"${Number(c.slotMinutes) === 60 ? ' selected' : ''}>60 分钟</option>
+        </select>
+      </div>
+      <div class="form-item">
+        <label>每时段杯数上限（-1 不限）</label>
+        <input class="input" id="slot_limit" type="number" value="${c.slotLimit == null ? 40 : c.slotLimit}">
+      </div>
+      <div class="form-item">
+        <label>启用容量控制</label>
+        <select class="select" id="slot_enabled">
+          <option value="1"${Number(c.enabled) !== 0 ? ' selected' : ''}>开启</option>
+          <option value="0"${Number(c.enabled) === 0 ? ' selected' : ''}>关闭</option>
+        </select>
+      </div>
+    </div>
+    <h4 class="pd-sec">占用看板</h4>
+    <div class="form-item" style="max-width:220px;margin-bottom:10px">
+      <input class="input" type="date" id="slot_board_date" value="${date}" data-change="slot-board" data-id="${storeId}">
+    </div>
+    <div id="slot_board"><div class="muted" style="font-size:12px">加载中…</div></div>
+  `, `
+    <button class="btn" data-act="close-modal">取消</button>
+    <button class="btn btn-primary" data-act="slot-save" data-id="${storeId}">保存配置</button>`);
+
+  await loadSlotBoard(storeId, date);
+}
+
+async function loadSlotBoard(storeId, date) {
+  const box = document.getElementById('slot_board');
+  if (!box) return;
+  let data;
+  try {
+    data = await request('GET', `/api/admin/store/${storeId}/slotLoad?date=${date}`, null, { silent: true });
+  } catch (e) {
+    box.innerHTML = errorBlock('看板加载失败', e && e.message);
+    return;
+  }
+  const render = (label, rows) => {
+    const list = Array.isArray(rows) ? rows : [];
+    if (!list.length) return `<div class="muted" style="font-size:12px">${label}：暂无时段</div>`;
+    const chips = list.map(r => {
+      const lim = r.limit;
+      const pct = lim > 0 ? Math.min(100, Math.round((r.occupied / lim) * 100)) : 0;
+      const full = r.full;
+      return `<div class="muted" style="font-size:12px;margin:4px 0">
+        <span style="display:inline-block;width:56px">${r.slotStart}</span>
+        <span style="display:inline-block;width:190px;height:8px;background:#EEE;border-radius:4px;vertical-align:middle;margin:0 8px">
+          <span style="display:block;width:${pct}%;height:8px;border-radius:4px;background:${full ? '#E4002B' : '#52C41A'}"></span>
+        </span>
+        ${r.occupied}/${lim == null ? '∞' : lim}${full ? ' <b style="color:#E4002B">已满</b>' : ''}
+      </div>`;
+    }).join('');
+    return `<div style="margin-bottom:10px"><div class="strong" style="font-size:13px;margin-bottom:4px">${label}</div>${chips}</div>`;
+  };
+  box.innerHTML = render('自取', data && data.PICKUP) + render('外卖', data && data.DELIVERY);
+}
+
+async function saveSlotCapacity(storeId) {
+  const body = {
+    slotMinutes: Number(document.getElementById('slot_minutes').value),
+    slotLimit: Number(document.getElementById('slot_limit').value),
+    enabled: Number(document.getElementById('slot_enabled').value)
+  };
+  await request('PUT', `/api/admin/store/${storeId}/slotCapacity`, body, { loadingText: '保存中…' });
+  toast('时段容量已保存', 'success');
+  closeModal();
 }
 
 /* ========================= 6.5 优惠券管理 ========================= */
@@ -1925,13 +2521,28 @@ function renderCoupons() {
  * 券模板表单（新建 / 编辑共用）。
  * 折扣用「折」输入：9 折 → 万分比 9000；金额用「元」输入，提交前转分。
  */
-function openCouponModal(coupon) {
+async function openCouponModal(coupon) {
   const isEdit = !!coupon;
   const c = coupon || {
     name: '', type: 'NO_THRESHOLD', amount: 0, minAmount: 0, discount: 10000, maxDiscount: 0,
     scopeType: 'ALL', channels: 'PICKUP,DELIVERY', validType: 'DAYS', validDays: 7,
     startTime: '', endTime: '', total: -1, limitPerUser: 1, pointCost: 0, stackable: 0, status: 1
   };
+
+  // 适用范围多选所需数据（分类 / 商品）；加载失败时列表为空，不阻塞其他字段编辑
+  let cats = [], prods = [];
+  try {
+    cats = await request('GET', '/api/admin/categories', null, { silent: true }) || [];
+    prods = await request('GET', '/api/admin/products', null, { silent: true }) || [];
+  } catch (e) { /* 忽略 */ }
+  const selectedIds = new Set(String(c.scopeIds || '').split(',').map(s => s.trim()).filter(Boolean));
+  const catOptions = (Array.isArray(cats) ? cats : []).map(cat =>
+    `<label class="scope-opt"><input type="checkbox" value="${cat.id}"${selectedIds.has(String(cat.id)) ? ' checked' : ''}>${esc(cat.name)}</label>`
+  ).join('');
+  const prodOptions = (Array.isArray(prods) ? prods : []).map(p =>
+    `<label class="scope-opt" data-name="${esc((p.name || '').toLowerCase())}"><input type="checkbox" value="${p.id}"${selectedIds.has(String(p.id)) ? ' checked' : ''}>${esc(p.name)}</label>`
+  ).join('');
+
   const chs = String(c.channels || '').split(',').map(x => x.trim());
 
   const body = `
@@ -1982,15 +2593,20 @@ function openCouponModal(coupon) {
 
       <div class="form-item">
         <label>适用范围</label>
-        <select class="select" id="cp_scopeType">
+        <select class="select" id="cp_scopeType" data-change="coupon-scope">
           ${Object.keys(SCOPE_TYPE).map(k => `<option value="${k}"${c.scopeType === k ? ' selected' : ''}>${SCOPE_TYPE[k]}</option>`).join('')}
         </select>
       </div>
 
-      <div class="form-item">
-        <label>范围 ID（逗号分隔）</label>
-        <input class="input" id="cp_scopeIds" value="${esc(c.scopeIds || '')}" placeholder="仅指定分类/商品时填写">
-        <span class="hint">契约未定义该字段，后端忽略亦不影响保存</span>
+      <div class="form-item full" id="cp_scope_cat" style="display:none">
+        <label>选择分类（可多选）</label>
+        <div class="scope-list" id="cp_scope_cat_list">${catOptions || '<span class="muted">暂无可选分类</span>'}</div>
+      </div>
+
+      <div class="form-item full" id="cp_scope_prod" style="display:none">
+        <label>选择商品（可多选）</label>
+        <input class="input" id="cp_scope_prod_search" placeholder="输入商品名筛选" style="margin-bottom:8px">
+        <div class="scope-list" id="cp_scope_prod_list">${prodOptions || '<span class="muted">暂无可选商品</span>'}</div>
       </div>
 
       <div class="form-item full">
@@ -2055,6 +2671,37 @@ function openCouponModal(coupon) {
 
   openModal(isEdit ? '编辑券模板' : '新建券模板', body, foot);
   syncCouponForm();
+  syncCouponScope();
+  // 商品多选支持按名称即时筛选
+  const searchEl = document.getElementById('cp_scope_prod_search');
+  if (searchEl) {
+    searchEl.addEventListener('input', () => {
+      const kw = searchEl.value.trim().toLowerCase();
+      document.querySelectorAll('#cp_scope_prod_list .scope-opt').forEach(el => {
+        el.style.display = (!kw || (el.dataset.name || '').indexOf(kw) >= 0) ? '' : 'none';
+      });
+    });
+  }
+}
+
+/** 依据「适用范围」切换分类 / 商品多选列表 */
+function syncCouponScope() {
+  const sel = document.getElementById('cp_scopeType');
+  if (!sel) return;
+  const t = sel.value;
+  const cat = document.getElementById('cp_scope_cat');
+  const prod = document.getElementById('cp_scope_prod');
+  if (cat) cat.style.display = t === 'CATEGORY' ? '' : 'none';
+  if (prod) prod.style.display = t === 'PRODUCT' ? '' : 'none';
+}
+
+/** 收集当前适用范围选中的 id（逗号分隔） */
+function collectScopeIds(scopeType) {
+  if (scopeType !== 'CATEGORY' && scopeType !== 'PRODUCT') return '';
+  const box = scopeType === 'CATEGORY' ? '#cp_scope_cat_list' : '#cp_scope_prod_list';
+  return Array.from(document.querySelectorAll(box + ' input[type=checkbox]:checked'))
+    .map(el => el.value)
+    .join(',');
 }
 
 /** 依据券类型 / 有效期方式切换表单可见项 */
@@ -2084,6 +2731,12 @@ async function saveCoupon(id) {
   if (!channels.length) { toast('至少选择一个适用渠道', 'error'); return; }
 
   const type = val('cp_type');
+  const scopeType = val('cp_scopeType');
+  const scopeIds = collectScopeIds(scopeType);
+  if (scopeType !== 'ALL' && !scopeIds) {
+    toast('请至少选择一个' + (scopeType === 'CATEGORY' ? '分类' : '商品'), 'error');
+    return;
+  }
   const body = {
     name,
     type,
@@ -2091,8 +2744,8 @@ async function saveCoupon(id) {
     minAmount: yuanToFen(val('cp_minAmount')),
     discount: Math.round(Number(val('cp_discount')) * 1000),   // 折 → 万分比
     maxDiscount: yuanToFen(val('cp_maxDiscount')),
-    scopeType: val('cp_scopeType'),
-    scopeIds: val('cp_scopeIds').trim(),
+    scopeType,
+    scopeIds,
     channels: channels.join(','),
     validType: val('cp_validType'),
     validDays: parseInt(val('cp_validDays'), 10) || 0,
@@ -2238,6 +2891,7 @@ document.addEventListener('click', async (e) => {
       if (confirm('确定要退出登录吗？')) { clearSession(); showLogin(''); }
       break;
     case 'close-modal': closeModal(); break;
+    case 'upload-image': uploadImage(el.dataset.target, el.dataset.dir); break;
 
     // 订单
     case 'order-search':
@@ -2284,12 +2938,56 @@ document.addEventListener('click', async (e) => {
 
     // 门店
     case 'store-save': await saveStore(Number(id)); break;
+    case 'store-tiers': await openStoreTiersModal(Number(id)); break;
+    case 'store-slots': await openStoreSlotsModal(Number(id)); break;
+    case 'tier-add': {
+      const box = document.getElementById('tier_rows');
+      if (box) box.insertAdjacentHTML('beforeend', tierRowHtml({}));
+      break;
+    }
+    case 'tier-del': {
+      const row = el.closest('.tier-row');
+      if (row) row.remove();
+      break;
+    }
+    case 'tier-save': await saveStoreTiers(Number(el.dataset.id)); break;
+    case 'slot-save': await saveSlotCapacity(Number(el.dataset.id)); break;
+
+    // 标签
+    case 'tag-new': openTagModal(null); break;
+    case 'tag-edit': {
+      const t = tagList.find(x => String(x.id) === String(id));
+      if (t) openTagModal(t);
+      break;
+    }
+    case 'tag-save': await saveTag(el.dataset.id || ''); break;
+    case 'tag-toggle': await toggleTag(Number(id), el.dataset.val); break;
+
+    // 套餐
+    case 'combo-new': await openComboModal(null); break;
+    case 'combo-edit': {
+      const c = comboList.find(x => String(x.id) === String(id));
+      if (c) await openComboModal(c);
+      break;
+    }
+    case 'combo-save': await saveCombo(el.dataset.id || ''); break;
+    case 'combo-delete': await deleteCombo(Number(id)); break;
+    case 'combo-item-add': {
+      const box = document.getElementById('cb_items');
+      if (box) box.insertAdjacentHTML('beforeend', comboItemRowHtml({}));
+      break;
+    }
+    case 'combo-item-del': {
+      const row = el.closest('.cb-item-row');
+      if (row) row.remove();
+      break;
+    }
 
     // 券
-    case 'coupon-new':  openCouponModal(null); break;
+    case 'coupon-new':  await openCouponModal(null); break;
     case 'coupon-edit': {
       const c = state.coupons.find(x => String(x.id) === String(id));
-      if (c) openCouponModal(c);
+      if (c) await openCouponModal(c);
       break;
     }
     case 'coupon-save': await saveCoupon(el.dataset.id || ''); break;
@@ -2313,6 +3011,13 @@ document.addEventListener('click', async (e) => {
 
 /* ---------- change 委托 ---------- */
 document.addEventListener('change', async (e) => {
+  // 套餐子项：切换商品时刷新其 SKU 下拉
+  const cbRow = e.target.closest('.cb-item-row');
+  if (cbRow && e.target.dataset && e.target.dataset.f === 'productId') {
+    refreshComboSkuSelect(cbRow);
+    return;
+  }
+
   const el = e.target.closest('[data-change]');
   const cf = e.target.closest('[data-field]');   // 门店表单内的控件
   if (!el && !cf) return;
@@ -2320,6 +3025,10 @@ document.addEventListener('change', async (e) => {
   // 券表单联动
   if (el && (el.dataset.change === 'coupon-type' || el.dataset.change === 'coupon-valid')) {
     syncCouponForm();
+    return;
+  }
+  if (el && el.dataset.change === 'coupon-scope') {
+    syncCouponScope();
     return;
   }
 
@@ -2349,6 +3058,9 @@ document.addEventListener('change', async (e) => {
       break;
     case 'manual-sold-out':
       if (el.dataset.id) await toggleManualSoldOut(Number(el.dataset.id), el.checked);
+      break;
+    case 'slot-board':
+      await loadSlotBoard(Number(el.dataset.id), el.value);
       break;
   }
 });

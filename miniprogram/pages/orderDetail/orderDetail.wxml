@@ -39,6 +39,8 @@
   <view class="card m24">
     <view class="section-title-sm">金额明细</view>
     <view class="kv"><text>商品总额</text><text>¥{{order.totalAmount/100}}</text></view>
+    <view class="kv" wx:if="{{order.comboAmount > 0}}"><text>套餐直降</text><text class="text-primary">-¥{{order.comboAmount/100}}</text></view>
+    <view class="kv" wx:if="{{order.promoAmount > 0}}"><text>满减</text><text class="text-primary">-¥{{order.promoAmount/100}}</text></view>
     <view class="kv" wx:if="{{order.levelDiscountAmount > 0}}"><text>会员折扣</text><text class="text-primary">-¥{{order.levelDiscountAmount/100}}</text></view>
     <view class="kv" wx:if="{{order.couponAmount > 0}}"><text>优惠券</text><text class="text-primary">-¥{{order.couponAmount/100}}</text></view>
     <view class="kv" wx:if="{{order.pointAmount > 0}}"><text>积分抵扣</text><text class="text-primary">-¥{{order.pointAmount/100}}</text></view>

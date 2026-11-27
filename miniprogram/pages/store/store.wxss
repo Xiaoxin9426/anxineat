@@ -2,46 +2,79 @@
 .head { display: flex; align-items: center; gap: 16rpx; }
 .search {
   flex: 1; display: flex; align-items: center; background: #fff; border-radius: 999rpx;
-  padding: 0 20rpx; height: 72rpx; box-shadow: var(--shadow);
+  padding: 0 20rpx; height: 72rpx;
+  border: 1rpx solid var(--border);
+  box-shadow: var(--shadow-sm);
 }
 .search .ic { font-size: 28rpx; margin-right: 8rpx; color: var(--text-mute); }
 .search .ipt { flex: 1; font-size: 26rpx; }
 .search .clr { color: var(--text-mute); padding: 0 8rpx; font-size: 32rpx; }
 .locate {
-  display: flex; align-items: center; gap: 6rpx; padding: 0 16rpx; height: 72rpx;
-  background: var(--primary-light); color: var(--primary); border-radius: 999rpx; font-size: 24rpx;
+  display: flex; align-items: center; gap: 6rpx; padding: 0 18rpx; height: 72rpx;
+  background-image: linear-gradient(135deg, #FFE9EE, #FFD9E1);
+  border: 1rpx solid rgba(228, 0, 43, 0.14);
+  color: var(--primary); border-radius: 999rpx; font-size: 24rpx; font-weight: 500;
 }
 .locate-ic { font-size: 26rpx; }
-.city { padding: 16rpx 4rpx; }
+.city-picker { display: block; }
+.city { padding: 18rpx 4rpx; }
+.city-arrow { font-size: 20rpx; color: var(--text-sub); }
+.store-map {
+  width: 100%; height: 420rpx; display: block; margin-top: 16rpx;
+  border-radius: var(--radius-lg); overflow: hidden;
+  box-shadow: var(--shadow);
+}
 
 .loading { display: flex; flex-direction: column; gap: 16rpx; padding-top: 16rpx; }
 .sk-card { height: 200rpx; }
 
 .list { display: flex; flex-direction: column; gap: 20rpx; }
-.store { padding: 24rpx; }
+.store {
+  padding: 26rpx;
+  border-radius: var(--radius-lg);
+  border: 1rpx solid rgba(20, 20, 32, 0.04);
+  box-shadow: var(--shadow);
+  transition: box-shadow .2s ease, border-color .2s ease;
+}
 .store.disabled { opacity: 0.55; }
-.store.on { border: 2rpx solid var(--primary); }
+.store.on {
+  border: 2rpx solid var(--primary);
+  box-shadow: 0 10rpx 28rpx rgba(228, 0, 43, 0.16);
+}
 .row.top { display: flex; align-items: center; justify-content: space-between; }
 .name { font-size: 30rpx; flex: 1; min-width: 0; margin-right: 12rpx; }
-.status { font-size: 22rpx; padding: 4rpx 12rpx; border-radius: 8rpx; }
+.status {
+  font-size: 22rpx; padding: 4rpx 14rpx; border-radius: 999rpx; font-weight: 500;
+  white-space: nowrap;
+}
 .status.ok { background: #E6F4EA; color: var(--success); }
 .status.off { background: #FFEBEE; color: var(--danger); }
-.addr { margin-top: 8rpx; }
+.addr { margin-top: 10rpx; }
 .meta { display: flex; flex-wrap: wrap; gap: 8rpx; margin-top: 12rpx; }
-.foot { display: flex; align-items: center; justify-content: space-between; margin-top: 12rpx; }
+.foot { display: flex; align-items: center; justify-content: space-between; margin-top: 14rpx; }
 .go { font-size: 32rpx; color: var(--text-mute); }
+.foot-r { display: flex; align-items: center; gap: 16rpx; }
+.nav-btn {
+  font-size: 22rpx; color: var(--primary); font-weight: 500;
+  border: 1rpx solid rgba(228, 0, 43, 0.45); border-radius: 999rpx;
+  padding: 6rpx 20rpx;
+  background: rgba(228, 0, 43, 0.06);
+}
 .reason { margin-top: 8rpx; }
 
 /* 加载失败错误态（真机连不上后端时的可行动提示） */
 .err {
-  margin-top: 32rpx; padding: 48rpx 32rpx; background: #fff; border-radius: 20rpx;
-  box-shadow: var(--shadow); display: flex; flex-direction: column; align-items: center; gap: 16rpx;
+  margin-top: 32rpx; padding: 48rpx 32rpx; background: #fff; border-radius: var(--radius-lg);
+  box-shadow: var(--shadow); border: 1rpx solid rgba(20, 20, 32, 0.04);
+  display: flex; flex-direction: column; align-items: center; gap: 16rpx;
   text-align: center;
 }
 .err-ic { font-size: 72rpx; }
 .err-title { font-size: 30rpx; }
 .err-msg { font-size: 24rpx; line-height: 1.7; word-break: break-all; }
 .err-retry {
-  margin-top: 8rpx; width: 240rpx; height: 72rpx; line-height: 72rpx; font-size: 28rpx;
-  background: var(--primary); color: #fff; border-radius: 999rpx; padding: 0;
+  margin-top: 8rpx; width: 240rpx; height: 76rpx; line-height: 76rpx; font-size: 28rpx; font-weight: 600;
+  background-color: var(--primary); background-image: var(--primary-grad);
+  color: #fff; border-radius: 999rpx; padding: 0;
+  box-shadow: var(--shadow-primary);
 }

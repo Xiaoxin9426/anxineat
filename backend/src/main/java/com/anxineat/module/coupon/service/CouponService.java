@@ -14,6 +14,7 @@ import com.anxineat.module.product.service.ProductService;
 import com.anxineat.util.Money;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -149,9 +150,39 @@ public class CouponService {
         templateMapper.update(null, w);
     }
 
+    /**
+     * 定时收敛过期券状态（UNUSED/LOCKED 且 end_time 已过 → EXPIRED）。
+     * 查询侧已按过期时间动态过滤，本任务用于保持库内状态一致（券列表/退款等场景）。
+     */
+    @Scheduled(fixedDelay = 3600_000)
+    public void expireOverdueCoupons() {
+        try {
+            int n = userCouponMapper.markExpired(LocalDateTime.now());
+            if (n > 0) {
+                log.info("优惠券过期收敛完成，共 {} 张", n);
+            }
+        } catch (Exception e) {
+            log.warn("优惠券过期收敛失败: {}", e.getClass().getSimpleName());
+        }
+    }
+
     public List<MemberDTO.CouponVO> mine(Long userId, String status) {
-        List<UserCoupon> list = userCouponMapper.selectUserCoupons(userId, status);
         LocalDateTime now = LocalDateTime.now();
+        List<UserCoupon> list;
+        if ("UNUSED".equals(status)) {
+            // 「未使用」不包含已过期券（即使库里状态尚未刷新为 EXPIRED）
+            list = userCouponMapper.selectUserCoupons(userId, "UNUSED").stream()
+                    .filter(uc -> !uc.isExpired(now))
+                    .toList();
+        } else if ("EXPIRED".equals(status)) {
+            // 「已过期」= 状态为 EXPIRED，或状态仍为 UNUSED 但已过期
+            list = userCouponMapper.selectUserCoupons(userId, null).stream()
+                    .filter(uc -> "EXPIRED".equals(uc.getStatus())
+                            || ("UNUSED".equals(uc.getStatus()) && uc.isExpired(now)))
+                    .toList();
+        } else {
+            list = userCouponMapper.selectUserCoupons(userId, status);
+        }
         return list.stream().map(uc -> toVO(uc, now)).toList();
     }
 
@@ -267,8 +298,7 @@ public class CouponService {
      * 前端可以直接展示「还差 5 元可用」这类提示，比静默过滤体验好得多。
      */
     public List<OrderDTO.AvailableCouponVO> availableCoupons(Long userId, String orderType,
-                                                             List<ProductService.ResolvedItem> items,
-                                                             long goodsAmount, long couponBase) {
+                                                             List<ProductService.ResolvedItem> items) {
         List<UserCoupon> mine = userCouponMapper.selectUserCoupons(userId, null);
         LocalDateTime now = LocalDateTime.now();
 
@@ -277,17 +307,19 @@ public class CouponService {
         Map<Long, List<CouponScope>> scopes = scopeMapper.selectList(null).stream()
                 .collect(Collectors.groupingBy(CouponScope::getCouponId));
 
-        Set<Long> itemProductIds = items.stream().map(ProductService.ResolvedItem::getProductId)
-                .filter(Objects::nonNull).collect(Collectors.toSet());
-        Set<Long> itemCategoryIds = items.stream().map(ProductService.ResolvedItem::getCategoryId)
-                .filter(Objects::nonNull).collect(Collectors.toSet());
-
         List<OrderDTO.AvailableCouponVO> result = new ArrayList<>();
         for (UserCoupon uc : mine) {
+            // 已过期券直接不进入可用列表（不可使用、也不展示）
+            if (uc.isExpired(now)) {
+                continue;
+            }
             CouponTemplate t = templates.get(uc.getCouponId());
             if (t == null) {
                 continue;
             }
+            // 券只作用于「符合其范围」的商品金额：折扣按此金额打折、门槛按此金额判断
+            long scopedAmount = scopeAmount(t, scopes.getOrDefault(t.getId(), List.of()), items);
+
             OrderDTO.AvailableCouponVO vo = new OrderDTO.AvailableCouponVO();
             vo.setUserCouponId(uc.getId());
             vo.setName(t.getName());
@@ -300,11 +332,10 @@ public class CouponService {
             vo.setChannels(t.getChannels());
             vo.setEndTime(uc.getEndTime());
 
-            String reason = evaluate(t, uc, scopes.getOrDefault(t.getId(), List.of()),
-                    orderType, goodsAmount, itemProductIds, itemCategoryIds, now);
+            String reason = evaluate(t, uc, orderType, scopedAmount, now);
             vo.setUsable(reason == null);
             vo.setUnusableReason(reason == null ? "" : reason);
-            vo.setDeductAmount(reason == null ? calcDeduct(t, couponBase) : 0L);
+            vo.setDeductAmount(reason == null ? calcDeduct(t, scopedAmount) : 0L);
             result.add(vo);
         }
 
@@ -318,10 +349,45 @@ public class CouponService {
         return result;
     }
 
+    /**
+     * 订单中「符合券适用范围」的商品金额小计（分）。
+     *
+     * <p>ALL = 全部非秒杀商品；CATEGORY / PRODUCT = 仅命中该分类/商品的条目。
+     * 秒杀商品与券互斥，始终排除。折扣券以此金额打折，满减券以此金额判断门槛，
+     * 避免「全场 9 折」错误地把不符合范围的商品也打折。
+     */
+    private long scopeAmount(CouponTemplate t, List<CouponScope> couponScopes,
+                             List<ProductService.ResolvedItem> items) {
+        String scopeType = t.getScopeType();
+        boolean all = scopeType == null || "ALL".equals(scopeType);
+        Set<Long> allowed = all ? Set.of() : couponScopes.stream()
+                .filter(s -> scopeType.equals(s.getScopeType()))
+                .map(CouponScope::getRefId)
+                .collect(Collectors.toSet());
+
+        long sum = 0L;
+        for (ProductService.ResolvedItem it : items) {
+            if (it.isFlash()) {
+                continue;
+            }
+            if (all) {
+                sum += it.getTotalPrice();
+            } else if ("CATEGORY".equals(scopeType)) {
+                if (it.getCategoryId() != null && allowed.contains(it.getCategoryId())) {
+                    sum += it.getTotalPrice();
+                }
+            } else if ("PRODUCT".equals(scopeType)) {
+                if (it.getProductId() != null && allowed.contains(it.getProductId())) {
+                    sum += it.getTotalPrice();
+                }
+            }
+        }
+        return sum;
+    }
+
     /** 返回 null 表示可用，否则返回不可用原因 */
-    private String evaluate(CouponTemplate t, UserCoupon uc, List<CouponScope> scopes,
-                            String orderType, long goodsAmount,
-                            Set<Long> productIds, Set<Long> categoryIds, LocalDateTime now) {
+    private String evaluate(CouponTemplate t, UserCoupon uc, String orderType,
+                            long scopedAmount, LocalDateTime now) {
         if (!"UNUSED".equals(uc.getStatus())) {
             return "已使用";
         }
@@ -331,43 +397,30 @@ public class CouponService {
         if (!t.supportsChannel(orderType)) {
             return "仅限" + ("DELIVERY".equals(orderType) ? "自取" : "外卖") + "使用";
         }
-        long min = t.getMinAmount() == null ? 0L : t.getMinAmount();
-        if (goodsAmount < min) {
-            return "差 " + Money.centToYuan(min - goodsAmount) + " 元可用";
+        String scopeType = t.getScopeType();
+        if (scopeType != null && !"ALL".equals(scopeType) && scopedAmount <= 0) {
+            return "CATEGORY".equals(scopeType) ? "不含该分类商品" : "不含指定商品";
         }
-        // 适用范围
-        if ("CATEGORY".equals(t.getScopeType())) {
-            Set<Long> allowed = scopes.stream()
-                    .filter(s -> "CATEGORY".equals(s.getScopeType()))
-                    .map(CouponScope::getRefId).collect(Collectors.toSet());
-            if (allowed.stream().noneMatch(categoryIds::contains)) {
-                return "不含该分类商品";
-            }
-        } else if ("PRODUCT".equals(t.getScopeType())) {
-            Set<Long> allowed = scopes.stream()
-                    .filter(s -> "PRODUCT".equals(s.getScopeType()))
-                    .map(CouponScope::getRefId).collect(Collectors.toSet());
-            if (allowed.stream().noneMatch(productIds::contains)) {
-                return "不含指定商品";
-            }
+        long min = t.getMinAmount() == null ? 0L : t.getMinAmount();
+        if (scopedAmount < min) {
+            return "差 " + Money.centToYuan(min - scopedAmount) + " 元可用";
         }
         return null;
     }
 
     /**
-     * 计算券的抵扣金额。
+     * 计算券的抵扣金额。参数为「符合券范围的商品金额小计」。
      *
-     * <p>口径：满减/折扣都作用在「商品总额 − 会员等级折扣」后的基数上，
-     * 门槛判断则用商品总额（用户心智中的「满 15 减 3」指的是商品原价）。
-     * 折扣券受最高抵扣上限约束，且抵扣不超过基数本身。
+     * <p>满减/无门槛券抵扣固定金额；折扣券按该金额打折，受最高抵扣上限约束；
+     * 抵扣不超过该金额本身，因此不符合范围的商品不会被优惠。
      */
-    public long calcDeduct(CouponTemplate t, long couponBase) {
+    public long calcDeduct(CouponTemplate t, long scopedAmount) {
         long deduct;
         switch (t.getType()) {
             case CouponTemplate.TYPE_NO_THRESHOLD, CouponTemplate.TYPE_FULL_REDUCTION ->
                     deduct = t.getAmount() == null ? 0L : t.getAmount();
             case CouponTemplate.TYPE_DISCOUNT -> {
-                deduct = Money.discountAmount(couponBase, t.getDiscount() == null ? 10000 : t.getDiscount());
+                deduct = Money.discountAmount(scopedAmount, t.getDiscount() == null ? 10000 : t.getDiscount());
                 long cap = t.getMaxDiscount() == null ? 0L : t.getMaxDiscount();
                 if (cap > 0) {
                     deduct = Math.min(deduct, cap);
@@ -375,7 +428,7 @@ public class CouponService {
             }
             default -> deduct = 0L;
         }
-        return Math.max(0, Math.min(deduct, couponBase));
+        return Math.max(0, Math.min(deduct, scopedAmount));
     }
 
     // ==================== 占用 / 核销 / 释放 ====================

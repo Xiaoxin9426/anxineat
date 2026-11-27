@@ -4,6 +4,7 @@ import com.anxineat.common.BizException;
 import com.anxineat.common.ResultCode;
 import com.anxineat.dto.CatalogDTO;
 import com.anxineat.module.product.entity.Product;
+import com.anxineat.module.product.entity.ComboItem;
 import com.anxineat.module.product.entity.Category;
 import com.anxineat.module.product.entity.ProductSku;
 import com.anxineat.module.product.entity.SpecGroup;
@@ -12,6 +13,7 @@ import com.anxineat.module.product.entity.Topping;
 import com.anxineat.module.product.mapper.CategoryMapper;
 import com.anxineat.module.product.mapper.ProductMapper;
 import com.anxineat.module.product.mapper.ProductSkuMapper;
+import com.anxineat.module.product.mapper.ProductTagMapper;
 import com.anxineat.module.product.mapper.SpecGroupMapper;
 import com.anxineat.module.product.mapper.SpecOptionMapper;
 import com.anxineat.module.product.mapper.ToppingMapper;
@@ -52,6 +54,8 @@ public class ProductService {
     private final SpecOptionMapper specOptionMapper;
     private final ToppingMapper toppingMapper;
     private final StoreProductMapper storeProductMapper;
+    private final ProductTagMapper productTagMapper;
+    private final ComboService comboService;
     private final ObjectMapper objectMapper;
 
     // ==================== 菜单 ====================
@@ -68,12 +72,14 @@ public class ProductService {
         List<Long> productIds = products.stream().map(Product::getId).toList();
 
         Map<Long, List<ProductSku>> skuMap = loadSkus(productIds);
+        Map<Long, List<CatalogDTO.TagVO>> tagMap = loadTags(productIds);
 
         List<CatalogDTO.ProductVO> vos = new ArrayList<>();
         for (Product p : products) {
             StoreProduct sp = spMap.get(p.getId());
             List<ProductSku> skus = skuMap.getOrDefault(p.getId(), Collections.emptyList());
             CatalogDTO.ProductVO vo = toProductVO(p, sp, skus);
+            vo.setTags(tagMap.getOrDefault(p.getId(), List.of()));
             vos.add(vo);
         }
         vos.sort(Comparator.comparing(CatalogDTO.ProductVO::getSort, Comparator.nullsLast(Comparator.naturalOrder()))
@@ -83,7 +89,42 @@ public class ProductService {
         menu.setStoreId(storeId);
         menu.setProducts(vos);
         menu.setCategories(loadCategories());
+        menu.setCombos(loadCombos(storeId));
         return menu;
+    }
+
+    private List<CatalogDTO.ComboVO> loadCombos(Long storeId) {
+        return comboService.menuCombos(storeId).stream().map(c -> {
+            CatalogDTO.ComboVO vo = new CatalogDTO.ComboVO();
+            vo.setId(c.getId());
+            vo.setCategoryId(c.getCategoryId());
+            vo.setName(c.getName());
+            vo.setDescription(c.getDescription());
+            vo.setImage(c.getImage());
+            vo.setStorePrice(c.getStorePrice());
+            vo.setSingleTotal(c.getSingleTotal());
+            vo.setAvailable(c.getAvailable());
+            vo.setSoldOutReason(c.getSoldOutReason());
+            vo.setItemNames(c.getItemNames());
+            return vo;
+        }).toList();
+    }
+
+    /** 批量加载商品标签，productId → TagVO 列表 */
+    private Map<Long, List<CatalogDTO.TagVO>> loadTags(List<Long> productIds) {
+        if (productIds.isEmpty()) {
+            return Map.of();
+        }
+        List<ProductTagMapper.ProductTagRelRow> rows = productTagMapper.selectRelByProducts(productIds);
+        Map<Long, List<CatalogDTO.TagVO>> map = new LinkedHashMap<>();
+        for (ProductTagMapper.ProductTagRelRow row : rows) {
+            CatalogDTO.TagVO vo = new CatalogDTO.TagVO();
+            vo.setId(row.tagId);
+            vo.setName(row.name);
+            vo.setColor(row.color);
+            map.computeIfAbsent(row.productId, k -> new ArrayList<>()).add(vo);
+        }
+        return map;
     }
 
     private CatalogDTO.MenuVO emptyMenu(Long storeId) {
@@ -91,6 +132,7 @@ public class ProductService {
         menu.setStoreId(storeId);
         menu.setProducts(Collections.emptyList());
         menu.setCategories(loadCategories());
+        menu.setCombos(loadCombos(storeId));
         return menu;
     }
 
@@ -246,6 +288,14 @@ public class ProductService {
         }
         vo.setSpecGroups(groupVos);
 
+        vo.setTags(productTagMapper.selectByProduct(productId).stream().map(t -> {
+            CatalogDTO.TagVO tvo = new CatalogDTO.TagVO();
+            tvo.setId(t.getId());
+            tvo.setName(t.getName());
+            tvo.setColor(t.getColor());
+            return tvo;
+        }).toList());
+
         vo.setToppings(toppingMapper.selectByProduct(productId).stream().map(t -> {
             CatalogDTO.ToppingVO tvo = new CatalogDTO.ToppingVO();
             tvo.setId(t.getId());
@@ -271,6 +321,8 @@ public class ProductService {
         private List<ToppingRequest> toppings;
         /** 秒杀下单时携带的秒杀明细 id（可选）；非空表示本条目走秒杀价与独立库存 */
         private Long flashSaleId;
+        /** 套餐下单时携带（可选）；非空表示本条目是组合商品，忽略 productId/skuId */
+        private Long comboId;
     }
 
     @Data
@@ -308,6 +360,14 @@ public class ProductService {
         private Long flashSaleId;
         /** 来源活动 id */
         private Long activityId;
+        /** 是否套餐（组合商品） */
+        private boolean combo;
+        /** 套餐 id */
+        private Long comboId;
+        /** 套餐子项（下单时逐个预占库存） */
+        private List<ComboItem> comboItems;
+        /** 套餐子项单点合计（分） */
+        private Long comboSingleTotal;
     }
 
     @Data
@@ -331,12 +391,37 @@ public class ProductService {
         List<ResolvedItem> result = new ArrayList<>();
 
         for (ItemRequest req : requests) {
-            if (req.getProductId() == null || req.getSkuId() == null) {
-                throw new BizException(ResultCode.PARAM_ERROR, "商品与规格不能为空");
-            }
             int qty = req.getQuantity() == null || req.getQuantity() <= 0 ? 1 : req.getQuantity();
             if (qty > 99) {
                 throw new BizException(ResultCode.PARAM_ERROR, "单个商品数量不能超过 99");
+            }
+
+            // ---- 套餐条目：忽略 productId/skuId，走组合商品解析 ----
+            if (req.getComboId() != null) {
+                ComboService.ResolvedCombo rc = comboService.resolve(storeId, req.getComboId(), qty);
+                ResolvedItem comboItem = new ResolvedItem();
+                comboItem.setCombo(true);
+                comboItem.setComboId(rc.comboId());
+                comboItem.setComboItems(rc.items());
+                comboItem.setComboSingleTotal(rc.singleTotal());
+                comboItem.setProductId(0L); // 套餐非具体商品
+                comboItem.setProductName(rc.name());
+                comboItem.setProductImage(rc.image());
+                comboItem.setSkuId(0L);
+                comboItem.setSkuName("套餐");
+                comboItem.setQuantity(qty);
+                comboItem.setUnitPrice(rc.unitPrice());
+                comboItem.setTotalPrice(rc.unitPrice() * qty);
+                comboItem.setSpecText(rc.itemNames().stream().collect(Collectors.joining(" + ")));
+                comboItem.setToppingText("");
+                comboItem.setSpecSnapshot("[]");
+                comboItem.setToppingSnapshot("[]");
+                result.add(comboItem);
+                continue;
+            }
+
+            if (req.getProductId() == null || req.getSkuId() == null) {
+                throw new BizException(ResultCode.PARAM_ERROR, "商品与规格不能为空");
             }
 
             Product p = productMapper.selectById(req.getProductId());

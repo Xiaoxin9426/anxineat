@@ -5,21 +5,33 @@
 
 page {
   --primary: #E4002B;
-  --primary-dark: #C10024;
-  --primary-light: #FFE6EC;
-  --accent: #FFD100;
-  --text: #1F1F1F;
-  --text-sub: #6E6E78;
-  --text-mute: #A0A0A8;
-  --bg: #F5F6F8;
+  --primary-dark: #BD0022;
+  --primary-light: #FFE9EE;
+  /* 品牌渐变：主按钮 / 强调块使用，替代纯色更有材质感 */
+  --primary-grad: linear-gradient(135deg, #FF4B63 0%, #E4002B 55%, #C4001F 100%);
+  --accent: #FFC800;
+  --accent-grad: linear-gradient(135deg, #FFE073 0%, #FFB300 100%);
+  --text: #1A1A1F;
+  --text-sub: #6B6B76;
+  --text-mute: #9E9EA8;
+  --bg: #F4F5F7;
+  --bg-soft: #FBFAF9;
   --card: #FFFFFF;
-  --border: #EEEFF1;
+  --border: #ECEDF0;
+  --border-strong: #E2E4E9;
   --danger: #E4002B;
   --success: #2E7D32;
   --warning: #ED6C02;
-  --radius: 16rpx;
-  --radius-lg: 24rpx;
-  --shadow: 0 4rpx 20rpx rgba(20, 20, 30, 0.05);
+  /* 圆角刻度 */
+  --radius-sm: 10rpx;
+  --radius: 20rpx;
+  --radius-lg: 28rpx;
+  --radius-xl: 36rpx;
+  /* 三级阴影：近距紧、远距散，营造悬浮层次 */
+  --shadow-sm: 0 2rpx 8rpx rgba(20, 20, 32, 0.04), 0 1rpx 2rpx rgba(20, 20, 32, 0.04);
+  --shadow: 0 6rpx 24rpx rgba(20, 20, 32, 0.06), 0 2rpx 6rpx rgba(20, 20, 32, 0.04);
+  --shadow-lg: 0 16rpx 48rpx rgba(20, 20, 32, 0.10), 0 4rpx 12rpx rgba(20, 20, 32, 0.05);
+  --shadow-primary: 0 12rpx 28rpx rgba(228, 0, 43, 0.24);
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC",
@@ -61,45 +73,56 @@ view, text, image, button, input, scroll-view {
   overflow: hidden; word-break: break-all;
 }
 
-/* 卡片 */
+/* 卡片：细描边 + 柔和阴影，边界更清晰、更有层次 */
 .card {
   background: var(--card);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
-  padding: 24rpx;
+  border: 1rpx solid rgba(20, 20, 32, 0.04);
+  padding: 28rpx;
 }
 .card-tight { padding: 16rpx 20rpx; }
 
-/* 主按钮 */
+/* 主按钮：渐变 + 顶部高光 + 主色投影 */
 .btn-primary {
-  background: var(--primary);
+  background-color: var(--primary);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0) 55%), var(--primary-grad);
+  box-shadow: var(--shadow-primary);
   color: #fff;
   border-radius: 999rpx;
   font-size: 30rpx;
   font-weight: 600;
-  height: 88rpx;
-  line-height: 88rpx;
+  height: 92rpx;
+  line-height: 92rpx;
   text-align: center;
   border: none;
   display: block;
   width: 100%;
+  transition: transform .16s ease, box-shadow .16s ease;
 }
-.btn-primary[disabled], .btn-primary.disabled { background: #F2B5BE; color: #fff; }
+.btn-primary[disabled], .btn-primary.disabled {
+  background-image: none;
+  background-color: #F2B5BE;
+  box-shadow: none;
+  color: #fff;
+}
 .btn-ghost {
   background: var(--primary-light);
   color: var(--primary);
   border-radius: 999rpx;
   font-size: 28rpx;
+  font-weight: 500;
   height: 72rpx;
   line-height: 72rpx;
   text-align: center;
   display: block;
   width: 100%;
+  transition: transform .16s ease;
 }
 .btn-line {
   background: #fff;
   color: var(--text);
-  border: 2rpx solid var(--border);
+  border: 2rpx solid var(--border-strong);
   border-radius: 999rpx;
   font-size: 28rpx;
   height: 72rpx;
@@ -107,6 +130,7 @@ view, text, image, button, input, scroll-view {
   text-align: center;
   display: block;
   width: 100%;
+  transition: transform .16s ease;
 }
 button::after { border: none; }
 
@@ -115,11 +139,13 @@ button::after { border: none; }
   display: inline-block;
   padding: 4rpx 14rpx;
   font-size: 22rpx;
+  font-weight: 500;
   border-radius: 8rpx;
   background: var(--primary-light);
   color: var(--primary);
   margin-right: 8rpx;
   line-height: 1.4;
+  letter-spacing: .2rpx;
 }
 .tag-ghost { background: #F0F0F3; color: var(--text-sub); }
 .tag-accent { background: var(--accent); color: #5A4500; }
@@ -156,7 +182,8 @@ button::after { border: none; }
 /* 数量步进 */
 .stepper {
   display: inline-flex; align-items: center; background: #fff; border-radius: 999rpx;
-  padding: 4rpx; border: 2rpx solid var(--border);
+  padding: 4rpx; border: 2rpx solid var(--border-strong);
+  box-shadow: var(--shadow-sm);
 }
 .stepper .op {
   width: 52rpx; height: 52rpx; line-height: 48rpx; text-align: center;
@@ -202,7 +229,8 @@ button::after { border: none; }
 }
 .sheet {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 100;
-  background: #fff; border-top-left-radius: 24rpx; border-top-right-radius: 24rpx;
+  background: #fff; border-top-left-radius: var(--radius-xl); border-top-right-radius: var(--radius-xl);
+  box-shadow: 0 -12rpx 48rpx rgba(0, 0, 0, 0.12);
   padding-bottom: env(safe-area-inset-bottom);
   max-height: 80vh; display: flex; flex-direction: column;
 }

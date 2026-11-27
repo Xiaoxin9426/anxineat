@@ -51,6 +51,10 @@ public class Order {
     /** 本次消耗积分 */
     private Long pointUsed;
     private Long levelDiscountAmount;
+    /** 自动满减抵扣（分） */
+    private Long promoAmount;
+    /** 套餐直降（分） */
+    private Long comboAmount;
     private Long deliveryFee;
     /** 应收金额 = totalAmount - discountAmount + deliveryFee（分） */
     private Long payAmount;
@@ -61,6 +65,8 @@ public class Order {
     /** 外卖地址快照 JSON */
     private String addressSnapshot;
     private LocalDateTime expectTime;
+    /** 预约时段起点（HH:mm），预约单占用容量时写入 */
+    private java.time.LocalTime slotStart;
     private String remark;
     private String idempotentKey;
     private LocalDateTime expireTime;

@@ -75,6 +75,7 @@ public class AdminService {
     private final SpecGroupMapper specGroupMapper;
     private final SpecOptionMapper specOptionMapper;
     private final ToppingMapper toppingMapper;
+    private final com.anxineat.module.product.mapper.ProductTagMapper productTagMapper;
     private final CouponTemplateMapper couponTemplateMapper;
     private final CouponScopeMapper couponScopeMapper;
     private final SysConfigService config;
@@ -272,6 +273,10 @@ public class AdminService {
                 .in(ProductSku::getProductId, productIds));
         Map<Long, List<ProductSku>> skuMap = skus.stream().collect(Collectors.groupingBy(ProductSku::getProductId));
 
+        // 分类 id → 名称，供商品列表展示真实分类名（避免前端显示「分类 1」）
+        Map<Long, String> categoryNames = categoryMapper.selectList(null).stream()
+                .collect(Collectors.toMap(Category::getId, c -> c.getName() == null ? "" : c.getName(), (a, b) -> a));
+
         List<MemberDTO.AdminProductVO> result = new ArrayList<>();
         for (Product p : products) {
             List<StoreProductLink> matches = links.stream()
@@ -287,6 +292,7 @@ public class AdminService {
             vo.setId(p.getId());
             vo.setName(p.getName());
             vo.setCategoryId(p.getCategoryId());
+            vo.setCategoryName(categoryNames.get(p.getCategoryId()));
             vo.setBasePrice(p.getBasePrice());
             vo.setSales(p.getSales());
             vo.setSort(p.getSort());
@@ -392,6 +398,8 @@ public class AdminService {
         vo.setCalories(p.getCalories());
         vo.setSort(p.getSort());
         vo.setStatus(p.getStatus());
+        vo.setTagIds(productTagMapper.selectByProduct(productId).stream()
+                .map(com.anxineat.module.product.entity.ProductTag::getId).toList());
 
         vo.setSkus(skuMapper.selectList(new LambdaQueryWrapper<ProductSku>()
                         .eq(ProductSku::getProductId, productId)

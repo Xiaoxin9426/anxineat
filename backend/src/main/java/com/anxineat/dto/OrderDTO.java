@@ -31,6 +31,8 @@ public final class OrderDTO {
         private String productImage;
         private Long skuId;
         private String skuName;
+        /** 套餐 id，套餐条目才有值；前端据此区分渲染 */
+        private Long comboId;
         private Integer quantity;
         /** 商品基准价（SKU 价 + 门店加价），不含规格与小料加价 */
         private Long basePrice;
@@ -45,6 +47,8 @@ public final class OrderDTO {
         private Boolean available;
         private String unavailableReason;
         private Integer maxQuantity;
+        /** 加购后商品价格发生变化（当前价与加购快照不同） */
+        private Boolean priceChanged;
     }
 
     /** 订单金额试算结果 */
@@ -55,12 +59,18 @@ public final class OrderDTO {
         private Long couponAmount;
         private Long pointAmount;
         private Long pointUsed;
+        /** 自动满减抵扣（分） */
+        private Long promoAmount;
+        /** 套餐直降（分） */
+        private Long comboAmount;
         private Long discountAmount;
         private Long deliveryFee;
         private Long payAmount;
         private List<PreviewItemVO> items;
         private List<AvailableCouponVO> availableCoupons;
         private Long bestCouponId;
+        /** 实际使用的券名称（自动匹配或指定；不使用券时为 null） */
+        private String couponName;
         private Long pointAvailable;
         private Long pointUsable;
         private Long pointDeductAmount;
@@ -133,6 +143,8 @@ public final class OrderDTO {
         private Long pointAmount;
         private Long pointUsed;
         private Long levelDiscountAmount;
+        private Long promoAmount;
+        private Long comboAmount;
         private Long deliveryFee;
         private Long payAmount;
         private String pickupCode;
@@ -268,5 +280,7 @@ public final class OrderDTO {
         private String expectTime;
         /** 客户端生成的唯一串，重复提交同一 key 返回首次创建的订单 */
         private String idempotentKey;
+        /** 预约时段起点（HH:mm），与 expectTime 归并后使用；不传则视为即时单 */
+        private String slotTime;
     }
 }

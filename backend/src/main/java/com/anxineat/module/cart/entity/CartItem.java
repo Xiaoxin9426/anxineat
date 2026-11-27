@@ -27,6 +27,9 @@ public class CartItem {
     private Long storeId;
     private Long productId;
     private Long skuId;
+    /** 套餐 id：套餐条目才有值（此时 productId/skuId 为 0），普通条目为 null */
+    @TableField("combo_id")
+    private Long comboId;
     private String itemKey;
     private Integer quantity;
     /** 规格快照 JSON */

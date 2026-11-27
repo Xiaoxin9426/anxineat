@@ -24,4 +24,12 @@ public interface StoreMapper extends BaseMapper<Store> {
             ORDER BY s.sort ASC, s.id ASC
             """)
     List<Store> searchByKeyword(String keyword);
+
+    /** 可选城市列表（来自已上线门店，去重） */
+    @Select("""
+            SELECT DISTINCT city FROM store
+            WHERE status = 1 AND city IS NOT NULL AND city <> ''
+            ORDER BY city ASC
+            """)
+    List<String> selectCities();
 }

@@ -5,10 +5,17 @@ import com.anxineat.common.ResultCode;
 import com.anxineat.dto.OrderDTO;
 import com.anxineat.module.cart.entity.CartItem;
 import com.anxineat.module.cart.mapper.CartItemMapper;
+import com.anxineat.module.product.entity.Combo;
 import com.anxineat.module.product.entity.Product;
 import com.anxineat.module.product.entity.ProductSku;
+import com.anxineat.module.product.entity.StoreCombo;
+import com.anxineat.module.product.mapper.ComboMapper;
 import com.anxineat.module.product.mapper.ProductMapper;
 import com.anxineat.module.product.mapper.ProductSkuMapper;
+import com.anxineat.module.product.mapper.StoreComboMapper;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.anxineat.module.product.service.ComboService;
 import com.anxineat.module.product.service.ProductService;
 import com.anxineat.module.store.entity.StoreProduct;
 import com.anxineat.module.store.mapper.StoreProductMapper;
@@ -46,39 +53,56 @@ public class CartService {
     private final ProductSkuMapper skuMapper;
     private final StoreProductMapper storeProductMapper;
     private final ProductService productService;
+    private final ComboService comboService;
+    private final ComboMapper comboMapper;
+    private final StoreComboMapper storeComboMapper;
+    private final ObjectMapper objectMapper;
 
-    /** 加购请求 */
+    /** 加购请求；comboId 非空表示加购套餐（此时 productId/skuId 忽略） */
     public record AddRequest(Long productId, Long skuId, Integer quantity,
                              List<Long> specOptionIds,
-                             List<ProductService.ToppingRequest> toppings) {
+                             List<ProductService.ToppingRequest> toppings,
+                             Long comboId) {
     }
 
     @Transactional
     public OrderDTO.CartVO add(Long userId, Long storeId, AddRequest req) {
         int qty = req.quantity() == null || req.quantity() <= 0 ? 1 : req.quantity();
 
-        // 服务端重算价格：加购时即落库单价，避免取值时商品已改价造成金额漂移
-        List<ProductService.ItemRequest> one = List.of(buildItemRequest(req, qty));
-        List<ProductService.ResolvedItem> resolved = productService.resolveItems(storeId, one);
-        ProductService.ResolvedItem item = resolved.get(0);
-
-        String itemKey = productService.buildItemKey(
-                req.productId(), req.skuId(), req.specOptionIds(), req.toppings());
-
         CartItem entity = new CartItem();
         entity.setUserId(userId);
         entity.setStoreId(storeId);
-        entity.setProductId(req.productId());
-        entity.setSkuId(req.skuId());
-        entity.setItemKey(itemKey);
         entity.setQuantity(qty);
-        entity.setSpecSnapshot(item.getSpecSnapshot());
-        entity.setToppingSnapshot(item.getToppingSnapshot());
-        entity.setUnitPrice(item.getUnitPrice());
+
+        if (req.comboId() != null) {
+            // 套餐条目：服务端解析校验并取套餐单价，product/sku 占位为 0
+            ComboService.ResolvedCombo rc = comboService.resolve(storeId, req.comboId(), qty);
+            entity.setComboId(req.comboId());
+            entity.setProductId(0L);
+            entity.setSkuId(0L);
+            entity.setItemKey("COMBO:" + req.comboId());
+            entity.setSpecSnapshot("[]");
+            entity.setToppingSnapshot("[]");
+            entity.setUnitPrice(rc.unitPrice());
+        } else {
+            // 普通商品：服务端重算价格，加购时即落库单价，避免取值时商品已改价造成金额漂移
+            List<ProductService.ItemRequest> one = List.of(buildItemRequest(req, qty));
+            List<ProductService.ResolvedItem> resolved = productService.resolveItems(storeId, one);
+            ProductService.ResolvedItem item = resolved.get(0);
+
+            String itemKey = productService.buildItemKey(
+                    req.productId(), req.skuId(), req.specOptionIds(), req.toppings());
+            entity.setProductId(req.productId());
+            entity.setSkuId(req.skuId());
+            entity.setItemKey(itemKey);
+            entity.setSpecSnapshot(item.getSpecSnapshot());
+            entity.setToppingSnapshot(item.getToppingSnapshot());
+            entity.setUnitPrice(item.getUnitPrice());
+        }
         cartItemMapper.upsert(entity);
 
         // 累加后若超过上限则收敛
-        CartItem saved = cartItemMapper.selectByKey(userId, storeId, itemKey);
+        CartItem saved = cartItemMapper.selectByKey(userId, storeId, entity.getItemKey());
         if (saved != null && saved.getQuantity() > MAX_QUANTITY) {
             saved.setQuantity(MAX_QUANTITY);
             cartItemMapper.updateById(saved);
@@ -155,6 +179,16 @@ public class CartService {
         Map<Long, StoreProduct> spMap = storeProductMapper.selectByStore(storeId).stream()
                 .collect(Collectors.toMap(StoreProduct::getProductId, Function.identity(), (a, b) -> a));
 
+        // 套餐条目批量取套餐信息
+        List<Long> comboIds = items.stream().map(CartItem::getComboId).filter(Objects::nonNull).distinct().toList();
+        Map<Long, Combo> comboMap = comboIds.isEmpty() ? Map.of()
+                : comboMapper.selectBatchIds(comboIds).stream()
+                        .collect(Collectors.toMap(Combo::getId, Function.identity()));
+        Map<Long, StoreCombo> storeComboMap = comboIds.isEmpty() ? Map.of()
+                : storeComboMapper.selectByStore(storeId).stream()
+                        .filter(sc -> comboIds.contains(sc.getComboId()))
+                        .collect(Collectors.toMap(StoreCombo::getComboId, Function.identity(), (a, b) -> a));
+
         List<OrderDTO.CartItemVO> vos = new ArrayList<>();
         long totalAmount = 0L;
         int totalQuantity = 0;
@@ -164,23 +198,42 @@ public class CartService {
             ivo.setId(ci.getId());
             ivo.setProductId(ci.getProductId());
             ivo.setSkuId(ci.getSkuId());
+            ivo.setComboId(ci.getComboId());
             ivo.setQuantity(ci.getQuantity());
-            ivo.setUnitPrice(ci.getUnitPrice());
-            ivo.setTotalPrice(ci.getUnitPrice() * ci.getQuantity());
             ivo.setSpecSnapshot(ci.getSpecSnapshot());
             ivo.setToppingSnapshot(ci.getToppingSnapshot());
             ivo.setMaxQuantity(MAX_QUANTITY);
 
-            Product p = productMap.get(ci.getProductId());
-            ProductSku sku = skuMap.get(ci.getSkuId());
-            StoreProduct sp = spMap.get(ci.getProductId());
+            // 用「当前」价格重算，后台改价后购物车即时生效；并与加购时快照对比标记变化
+            long currentUnit;
+            Availability a;
+            if (ci.getComboId() != null) {
+                Combo c = comboMap.get(ci.getComboId());
+                StoreCombo sc = storeComboMap.get(ci.getComboId());
+                long diff = sc == null || sc.getPriceDiff() == null ? 0L : sc.getPriceDiff();
+                currentUnit = c == null ? ci.getUnitPrice() : (c.getComboPrice() + diff);
+                ivo.setProductName(c == null ? "套餐已下架" : c.getName());
+                ivo.setProductImage(c == null ? null : c.getImage());
+                ivo.setSkuName("套餐");
+                ivo.setBasePrice(currentUnit);
+                a = checkCombo(storeId, ci);
+            } else {
+                Product p = productMap.get(ci.getProductId());
+                ProductSku sku = skuMap.get(ci.getSkuId());
+                StoreProduct sp = spMap.get(ci.getProductId());
+                long base = sku == null ? ci.getUnitPrice()
+                        : sku.getPrice() + (sp == null || sp.getPriceDiff() == null ? 0L : sp.getPriceDiff());
+                currentUnit = base + specExtraOf(ci.getSpecSnapshot()) + toppingAmountOf(ci.getToppingSnapshot());
 
-            ivo.setProductName(p == null ? "商品已删除" : p.getName());
-            ivo.setProductImage(p == null ? null : p.getImage());
-            ivo.setSkuName(sku == null ? "" : sku.getCupSize());
-            ivo.setBasePrice(sku == null ? ci.getUnitPrice() : sku.getPrice());
-
-            Availability a = check(ci, p, sku, sp);
+                ivo.setProductName(p == null ? "商品已删除" : p.getName());
+                ivo.setProductImage(p == null ? null : p.getImage());
+                ivo.setSkuName(sku == null ? "" : sku.getCupSize());
+                ivo.setBasePrice(sku == null ? ci.getUnitPrice() : sku.getPrice());
+                a = check(ci, p, sku, sp);
+            }
+            ivo.setUnitPrice(currentUnit);
+            ivo.setTotalPrice(currentUnit * ci.getQuantity());
+            ivo.setPriceChanged(currentUnit != ci.getUnitPrice());
             ivo.setAvailable(a.available);
             ivo.setUnavailableReason(a.reason);
 
@@ -206,19 +259,43 @@ public class CartService {
         if (items.isEmpty()) {
             return List.of();
         }
-        Map<Long, Product> productMap = productMapper.selectBatchIds(
-                        items.stream().map(CartItem::getProductId).distinct().toList())
-                .stream().collect(Collectors.toMap(Product::getId, Function.identity()));
-        Map<Long, ProductSku> skuMap = skuMapper.selectBatchIds(
-                        items.stream().map(CartItem::getSkuId).distinct().toList())
-                .stream().collect(Collectors.toMap(ProductSku::getId, Function.identity()));
-        Map<Long, StoreProduct> spMap = storeProductMapper.selectByStore(storeId).stream()
-                .collect(Collectors.toMap(StoreProduct::getProductId, Function.identity(), (a, b) -> a));
+        List<CartItem> normalItems = items.stream().filter(ci -> ci.getComboId() == null).toList();
+        List<CartItem> comboItems = items.stream().filter(ci -> ci.getComboId() != null).toList();
 
-        return items.stream()
-                .filter(ci -> check(ci, productMap.get(ci.getProductId()),
-                        skuMap.get(ci.getSkuId()), spMap.get(ci.getProductId())).available)
-                .toList();
+        List<CartItem> result = new ArrayList<>();
+        if (!normalItems.isEmpty()) {
+            Map<Long, Product> productMap = productMapper.selectBatchIds(
+                            normalItems.stream().map(CartItem::getProductId).distinct().toList())
+                    .stream().collect(Collectors.toMap(Product::getId, Function.identity()));
+            Map<Long, ProductSku> skuMap = skuMapper.selectBatchIds(
+                            normalItems.stream().map(CartItem::getSkuId).distinct().toList())
+                    .stream().collect(Collectors.toMap(ProductSku::getId, Function.identity()));
+            Map<Long, StoreProduct> spMap = storeProductMapper.selectByStore(storeId).stream()
+                    .collect(Collectors.toMap(StoreProduct::getProductId, Function.identity(), (a, b) -> a));
+            normalItems.stream()
+                    .filter(ci -> check(ci, productMap.get(ci.getProductId()),
+                            skuMap.get(ci.getSkuId()), spMap.get(ci.getProductId())).available)
+                    .forEach(result::add);
+        }
+        for (CartItem ci : comboItems) {
+            if (checkCombo(storeId, ci).available) {
+                result.add(ci);
+            }
+        }
+        return result;
+    }
+
+    /** 套餐条目可售性：委托 ComboService 校验（子项在店可售、未售罄、套餐已上架） */
+    private Availability checkCombo(Long storeId, CartItem ci) {
+        if (ci.getQuantity() > MAX_QUANTITY) {
+            return Availability.no("单次购买数量不能超过 " + MAX_QUANTITY);
+        }
+        try {
+            comboService.resolve(storeId, ci.getComboId(), ci.getQuantity());
+            return Availability.yes();
+        } catch (BizException e) {
+            return Availability.no(e.getMessage());
+        }
     }
 
     private Availability check(CartItem ci, Product p, ProductSku sku, StoreProduct sp) {
@@ -251,6 +328,40 @@ public class CartService {
 
         static Availability no(String reason) {
             return new Availability(false, reason);
+        }
+    }
+
+    /** 规格快照加价合计（分）：Σ extraPrice */
+    private long specExtraOf(String specSnapshot) {
+        if (specSnapshot == null || specSnapshot.isBlank()) {
+            return 0L;
+        }
+        try {
+            JsonNode arr = objectMapper.readTree(specSnapshot);
+            long sum = 0L;
+            for (JsonNode n : arr) {
+                sum += n.path("extraPrice").asLong(0L);
+            }
+            return sum;
+        } catch (Exception e) {
+            return 0L;
+        }
+    }
+
+    /** 小料快照加价合计（分）：Σ price × count */
+    private long toppingAmountOf(String toppingSnapshot) {
+        if (toppingSnapshot == null || toppingSnapshot.isBlank()) {
+            return 0L;
+        }
+        try {
+            JsonNode arr = objectMapper.readTree(toppingSnapshot);
+            long sum = 0L;
+            for (JsonNode n : arr) {
+                sum += n.path("price").asLong(0L) * n.path("count").asLong(0L);
+            }
+            return sum;
+        } catch (Exception e) {
+            return 0L;
         }
     }
 

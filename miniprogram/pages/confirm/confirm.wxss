@@ -15,6 +15,20 @@
 }
 .seg-item.on { background: var(--primary); color: #fff; font-weight: 600; }
 .seg-item.disabled { color: #C0C0C5; }
+
+/* 预约时段选择 */
+.slot-grid { display: flex; flex-wrap: wrap; gap: 16rpx; }
+.slot-item {
+  width: calc((100% - 48rpx) / 4);
+  padding: 16rpx 0; text-align: center;
+  background: #F5F6F8; border-radius: 12rpx;
+  border: 2rpx solid transparent;
+  display: flex; flex-direction: column; align-items: center; gap: 2rpx;
+}
+.slot-item.on { border-color: var(--primary); background: var(--primary-light); }
+.slot-time { font-size: 28rpx; color: var(--text); }
+.slot-item.on .slot-time { color: var(--primary); font-weight: 600; }
+.slot-rem { color: var(--text-sub); font-size: 20rpx; }
 .fetch .picker {
   padding: 16rpx 20rpx; background: #F0F1F4; border-radius: 12rpx; font-size: 26rpx;
 }

@@ -36,6 +36,8 @@ public class OrderItem {
     private String toppingText;
     /** unitPrice * quantity（分） */
     private Long totalPrice;
+    /** 套餐子项快照 JSON [{skuId, quantity}]，套餐条目才有；取消/退款回补子项库存用 */
+    private String comboItems;
     /** 来源活动 id（秒杀/口令/0元兑换），非活动订单为 null */
     private Long activityId;
     /** FLASH_SALE / COMMAND / ZERO_EXCHANGE，非活动订单为 null */

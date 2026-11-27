@@ -22,6 +22,10 @@ public enum ResultCode {
     NOT_FOUND(1004, "数据不存在"),
     SYSTEM_ERROR(1005, "系统繁忙，请稍后再试"),
     FREQUENT(1006, "操作过于频繁，请稍后再试"),
+    OSS_NOT_CONFIGURED(1007, "图片存储未配置，请先配置阿里云 OSS"),
+    UPLOAD_TOO_LARGE(1008, "图片大小不能超过 5MB"),
+    UPLOAD_TYPE_UNSUPPORTED(1009, "仅支持 jpg / png / webp / gif 图片"),
+    UPLOAD_FAILED(1010, "图片上传失败，请稍后重试"),
 
     // ---- 门店与商品 2xxx ----
     STORE_CLOSED(2001, "该门店休息中，暂不可下单"),
@@ -36,6 +40,8 @@ public enum ResultCode {
     CART_EMPTY(2010, "购物车是空的"),
     DELIVERY_BELOW_MIN(2011, "未达到起送金额"),
     ADDRESS_REQUIRED(2012, "请选择收货地址"),
+    SLOT_FULL(2013, "该时段已约满，请选择其他时段"),
+    SLOT_OUT_OF_BUSINESS(2014, "所选时间不在营业时间"),
 
     // ---- 订单与支付 3xxx ----
     ORDER_NOT_FOUND(3001, "订单不存在"),
