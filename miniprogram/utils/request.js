@@ -9,7 +9,7 @@
  *   wxRealLogin = true  → 真实 wx.login，用 code 换 openid（需后端配置 appid/appsecret）
  *   wxRealLogin = false → 本地 mock 登录（mock: 前缀），未配置凭证时自动回落，保证可联调
  */
-const { baseUrl, storageKeys, mockLoginCode } = require('../config/index')
+const { getApiBase, storageKeys, mockLoginCode } = require('../config/index')
 
 function getToken() { return wx.getStorageSync(storageKeys.token) || '' }
 function setToken(t) { t ? wx.setStorageSync(storageKeys.token, t) : wx.removeStorageSync(storageKeys.token) }
@@ -18,14 +18,17 @@ function setUser(u) { u ? wx.setStorageSync(storageKeys.user, u) : wx.removeStor
 
 /**
  * 拉取后端公开配置（免鉴权，不会触发登录递归）。
- * 结果缓存，只在首次登录时请求一次。
+ * 结果缓存，只在首次登录时请求一次；切换过后端地址会自动失效重拉。
  */
 let clientConfigCache = null
+let clientConfigBase = ''
 function getClientConfig() {
-  if (clientConfigCache) return Promise.resolve(clientConfigCache)
+  const base = getApiBase()
+  if (clientConfigCache && clientConfigBase === base) return Promise.resolve(clientConfigCache)
+  clientConfigBase = base
   return new Promise((resolve) => {
     wx.request({
-      url: baseUrl + '/config/client',
+      url: base + '/config/client',
       method: 'GET',
       success: (r) => {
         const body = r.data || {}
@@ -44,7 +47,7 @@ function getClientConfig() {
 function postLogin(code) {
   return new Promise((resolve, reject) => {
     wx.request({
-      url: baseUrl + '/auth/login',
+      url: getApiBase() + '/auth/login',
       method: 'POST',
       header: { 'content-type': 'application/json' },
       data: { code },
@@ -133,7 +136,7 @@ function request(opt) {
       }
       if (loading) wx.showLoading({ title: '加载中', mask: true })
       wx.request({
-        url: baseUrl + url,
+        url: getApiBase() + url,
         method,
         data,
         header: h,

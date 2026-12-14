@@ -1,6 +1,6 @@
 const api = require('../../utils/api')
 const storeUtil = require('../../utils/store')
-const { baseUrl } = require('../../config/index')
+const { getApiBase, getEnvName } = require('../../config/index')
 const { distanceText, priceText } = require('../../utils/format')
 
 // 定位缓存：5 分钟内复用，避免重复定位与逆地理（省电、省腾讯配额）
@@ -223,7 +223,7 @@ Page({
         stores: [],
         mapMarkers: [],
         loading: false,
-        error: '无法连接后端服务 ' + baseUrl + '。请确认：① 手机与电脑连同一 WiFi；② config/index.js 的 LAN_HOST 为电脑当前局域网 IP；③ 开发者工具已勾选「不校验合法域名」。'
+        error: '无法连接后端服务 ' + getApiBase() + '（' + getEnvName() + '）。请确认：① 手机与电脑连同一 WiFi；② config/index.js 的 LAN_HOST 为电脑当前局域网 IP，或用 setApiBase() 覆盖；③ 开发者工具已勾选「不校验合法域名」。'
       })
     }
   },
