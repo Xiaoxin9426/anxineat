@@ -1,0 +1,36 @@
+# 公网演示配置：默认值比本地更严格，缺失关键环境变量时启动失败。
+# 启动：SPRING_PROFILES_ACTIVE=public ./run.sh
+server:
+  # 后端只监听回环地址，由同机 Nginx 反代 /api/**；不要直接暴露 8080。
+  address: ${SERVER_ADDRESS:127.0.0.1}
+
+anxineat:
+  security:
+    public-demo: true
+  jwt:
+    # 必须通过 JWT_SECRET 注入 ≥32 字节随机值；缺失或使用本地开发密钥会启动失败。
+    secret: ${JWT_SECRET:}
+    admin-ttl-hours: ${ADMIN_TOKEN_TTL_HOURS:4}
+  dev-mode: ${DEV_MODE:false}
+  pay:
+    channel: ${PAY_CHANNEL:MOCK}
+    mock-callback:
+      # 公网默认关闭 mock 回调；确需演示时显式开启并配置共享令牌。
+      enabled: ${MOCK_CALLBACK_ENABLED:false}
+      require-token: ${MOCK_CALLBACK_REQUIRE_TOKEN:true}
+      token: ${MOCK_CALLBACK_TOKEN:}
+  admin:
+    console:
+      # Nginx 在通过 Basic Auth + IP 白名单后注入该请求头；SSH 隧道访问无需令牌。
+      token: ${ADMIN_CONSOLE_TOKEN:}
+      trust-forwarded-for: ${ADMIN_TRUST_FORWARDED_FOR:true}
+    disable-default-accounts: true
+  cors:
+    # 必须显式填写后台域名，禁止 *。
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+  config:
+    expose-internal: false
+
+logging:
+  level:
+    com.anxineat: INFO

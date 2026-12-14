@@ -9,7 +9,6 @@ import com.anxineat.module.order.mapper.OrderMapper;
 import com.anxineat.module.order.service.OrderService;
 import com.anxineat.module.payment.entity.Payment;
 import com.anxineat.module.payment.mapper.PaymentMapper;
-import com.anxineat.module.system.service.SysConfigService;
 import com.anxineat.module.user.entity.User;
 import com.anxineat.module.user.mapper.UserMapper;
 import com.anxineat.util.NoGenerator;
@@ -57,9 +56,9 @@ import java.util.Objects;
  *       与 MOCK 回调复用同一幂等闸门 {@code PaymentMapper.tryMarkSuccess}。</li>
  * </ul>
  *
- * <p>商户参数通过 {@code anxineat.pay.wechat.*} 注入（环境变量 {@code WECHAT_*}），本环境无企业
- * 商户号与备案域名，默认 {@code MOCK} 渠道，配置齐全后把 {@code sys_config.pay.channel} 设为
- * {@code WECHAT_JSAPI} 即可切到真实支付。
+ * <p>商户参数通过 {@code anxineat.pay.wechat.*} 注入（环境变量 {@code WECHAT_*}）。本环境无企业
+ * 商户号与备案域名，支付渠道统一由 {@code PAY_CHANNEL} 注入且只允许 {@code MOCK}；
+ * 真实微信支付代码保持休眠，拿到资质后需先补齐回调验签再单独启用。
  */
 @Slf4j
 @Service
@@ -69,9 +68,11 @@ public class PaymentService {
     private final PaymentMapper paymentMapper;
     private final OrderMapper orderMapper;
     private final OrderService orderService;
-    private final SysConfigService config;
     private final UserMapper userMapper;
     private final ObjectMapper objectMapper;
+
+    @Value("${anxineat.pay.channel:MOCK}")
+    private String payChannel;
 
     @Value("${anxineat.pay.wechat.enabled:false}")
     private boolean wechatEnabled;
@@ -92,24 +93,27 @@ public class PaymentService {
     private PrivateKey merchantPrivateKey;
 
     private String channel() {
-        return config.get("pay.channel", "MOCK");
+        return payChannel;
     }
 
     private boolean isMock() {
         return "MOCK".equalsIgnoreCase(channel());
     }
 
-    /** 创建/复用支付单 */
+    /** 创建/复用支付单（必须校验订单归属） */
     @Transactional
-    public OrderDTO.PayCreateVO createPay(Long orderId) {
-        Order order = orderMapper.selectById(orderId);
-        if (order == null) {
-            throw new BizException(ResultCode.ORDER_NOT_FOUND);
-        }
+    public OrderDTO.PayCreateVO createPay(Long userId, Long orderId) {
+        Order order = orderService.requireOwned(userId, orderId);
         if (OrderStatus.PENDING_PAYMENT != order.statusEnum()) {
             throw new BizException(ResultCode.ORDER_STATUS_ILLEGAL, "订单不在待支付状态");
         }
         Payment payment = paymentMapper.selectLatestByOrder(orderId);
+        // 历史支付单渠道与当前配置不一致时关闭旧单，避免用旧渠道绕过渠道锁定。
+        if (payment != null && "PAYING".equals(payment.getStatus())
+                && !channel().equalsIgnoreCase(payment.getChannel())) {
+            paymentMapper.tryMarkClosed(payment.getPayNo());
+            payment = null;
+        }
         if (payment == null || !"PAYING".equals(payment.getStatus())) {
             payment = new Payment();
             payment.setPayNo(NoGenerator.payNo());
@@ -145,15 +149,20 @@ public class PaymentService {
     }
 
     /**
-     * 模拟支付回调。
+     * 模拟支付回调。必须由支付单所属用户调用，且只允许 MOCK 渠道。
      *
      * @param duplicate true 时连续处理两次回调，用于验证幂等
      */
     @Transactional
-    public OrderDTO.PayResultVO mockCallback(String payNo, String result, boolean duplicate) {
+    public OrderDTO.PayResultVO mockCallback(Long userId, String payNo, String result, boolean duplicate) {
         Payment payment = paymentMapper.selectByPayNo(payNo);
         if (payment == null) {
-            throw new BizException(ResultCode.NOT_FOUND, "支付单不存在");
+            // 不区分"支付单不存在"和"不是你的订单"，避免被用来探测 payNo。
+            throw new BizException(ResultCode.ORDER_NOT_FOUND);
+        }
+        orderService.requireOwned(userId, payment.getOrderId());
+        if (!"MOCK".equalsIgnoreCase(payment.getChannel()) || !isMock()) {
+            throw new BizException(ResultCode.PAY_CHANNEL_ERROR, "模拟支付回调仅支持 MOCK 渠道");
         }
         if (!"SUCCESS".equalsIgnoreCase(result)) {
             int rows = paymentMapper.tryMarkFailed(payNo, "用户取消或支付失败");
@@ -177,9 +186,10 @@ public class PaymentService {
         return vo;
     }
 
-    /** 主动查询支付结果（兜底：用户已扣款但回调丢失） */
+    /** 主动查询支付结果（兜底：用户已扣款但回调丢失）；必须校验订单归属 */
     @Transactional
-    public OrderDTO.PayResultVO query(Long orderId) {
+    public OrderDTO.PayResultVO query(Long userId, Long orderId) {
+        orderService.requireOwned(userId, orderId);
         Payment payment = paymentMapper.selectLatestByOrder(orderId);
         if (payment == null) {
             throw new BizException(ResultCode.NOT_FOUND, "支付单不存在");
@@ -285,8 +295,8 @@ public class PaymentService {
     private String buildWechatPrepay(Order order, String payNo) {
         if (!wechatEnabled) {
             throw new BizException(ResultCode.BIZ_ERROR,
-                    "微信支付未启用（anxineat.pay.wechat.enabled=false）。请配置 WECHAT_* 环境变量并将 enabled 置为 true，"
-                            + "或将 sys_config.pay.channel 改回 MOCK。");
+                    "微信支付未启用（anxineat.pay.wechat.enabled=false）。当前项目只允许 PAY_CHANNEL=MOCK；"
+                            + "真实微信支付需先完成商户资质与回调验签后单独启用。");
         }
         requireMerchantConfig();
         String openid = resolveOpenId(order);

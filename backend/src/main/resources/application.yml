@@ -1,14 +1,18 @@
 server:
-  port: 8080
+  port: ${SERVER_PORT:8080}
+  # 默认只绑定本机（本地模式）。局域网真机联调时设置 SERVER_ADDRESS=0.0.0.0；
+  # 公网演示时保持 127.0.0.1，只由 Nginx 反代 /api/**。
+  address: ${SERVER_ADDRESS:127.0.0.1}
 
 spring:
   application:
     name: anxineat-backend
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://127.0.0.1:3306/anxineat?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&rewriteBatchedStatements=true
-    username: root
-    password: 123456
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/anxineat?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&rewriteBatchedStatements=true}
+    # 不写死数据库账号密码：通过 .env.local / 环境变量注入。
+    username: ${DB_USERNAME:}
+    password: ${DB_PASSWORD:}
     hikari:
       maximum-pool-size: 20
       minimum-idle: 5
@@ -36,21 +40,30 @@ mybatis-plus:
       id-type: auto
 
 anxineat:
+  security:
+    # 公网演示模式。application-public.yml 置为 true，用于收紧默认值与启动校验。
+    public-demo: false
   # JWT 配置。生产环境必须通过环境变量注入，不要使用默认值。
+  # 公共配置不提供默认密钥：未设置 JWT_SECRET 且未激活 local profile 时启动失败。
   jwt:
-    secret: ${JWT_SECRET:anxineat-dev-secret-please-change-in-production-environment-0123456789}
-    user-ttl-hours: 720      # 用户登录态有效期（30 天）
-    admin-ttl-hours: 12      # 后台登录态有效期
+    secret: ${JWT_SECRET:}
+    user-ttl-hours: ${USER_TOKEN_TTL_HOURS:720}   # 用户登录态有效期（30 天）
+    admin-ttl-hours: ${ADMIN_TOKEN_TTL_HOURS:4}   # 后台登录态有效期（4 小时）
   # 微信小程序登录（真实 wx.login → code2Session 换 openid）
   # 配置 app-id/app-secret 后，/auth/login 走真实登录；留空则仅支持 mock: 前缀的本地联调 code
   wx:
     miniapp:
       app-id: ${WX_MINIAPP_APPID:}
       app-secret: ${WX_MINIAPP_SECRET:}
+  # 支付渠道：只允许 MOCK。启动守卫检测到其他值会直接失败，避免误开未验证的真实支付代码。
   pay:
-    # MOCK = 模拟支付（默认，本地可跑通全链路）
-    # WECHAT_JSAPI = 真实微信支付 V3，需要配置下方商户参数后才可启用
     channel: ${PAY_CHANNEL:MOCK}
+    # 模拟支付回调：本地/测试显式开启；公网演示默认关闭。
+    mock-callback:
+      enabled: ${MOCK_CALLBACK_ENABLED:false}
+      require-token: ${MOCK_CALLBACK_REQUIRE_TOKEN:true}
+      token: ${MOCK_CALLBACK_TOKEN:}
+    # 微信支付保持休眠，仅在拿到商户资质后按 docs 中的远期清单启用。
     wechat:
       enabled: false
       app-id: ${WECHAT_APP_ID:}
@@ -59,6 +72,23 @@ anxineat:
       mch-serial-no: ${WECHAT_MCH_SERIAL_NO:}
       private-key-path: ${WECHAT_PRIVATE_KEY_PATH:}
       notify-url: ${WECHAT_NOTIFY_URL:}
+  # 后台控制台访问控制：本机请求放行；非本机必须携带 X-Admin-Console-Token。
+  # 公网推荐：Nginx Basic Auth + IP 白名单，并由 Nginx 注入该请求头；或直接走 SSH 隧道。
+  admin:
+    console:
+      token: ${ADMIN_CONSOLE_TOKEN:}
+      trust-forwarded-for: ${ADMIN_TRUST_FORWARDED_FOR:false}
+    # 公网模式下禁用 seed 中的默认店员账号（clerk1/clerk2）。
+    disable-default-accounts: true
+  cors:
+    # 逗号分隔的允许来源；为空表示不启用跨域（仅同源）。公网禁止使用 *。
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+  config:
+    # /api/config/client 是否返回 payChannel/devMode 等内部信息（仅本地/调试开启）。
+    expose-internal: false
+  # 开发模式：手机号登录验证码固定为 1234（并写入日志），无需短信服务。
+  # 默认关闭，只有 local profile 显式开启。
+  dev-mode: ${DEV_MODE:false}
   # 阿里云 OSS：非结构化资源（商品图 / 套餐图 / Banner）存储。
   # Bucket 需设为「公共读」；AccessKey 只从环境变量注入，切勿写入仓库或日志。
   oss:
@@ -78,11 +108,8 @@ anxineat:
     # 逆地理结果本地缓存时长（分钟），避免同一点位重复调用消耗配额
     cache-minutes: 10
 
-  # 开发模式：手机号登录验证码固定为 1234（并写入日志），无需短信服务
-  dev-mode: true
-
 logging:
   level:
     root: INFO
-    com.anxineat: DEBUG
+    com.anxineat: INFO
     org.springframework.web: INFO

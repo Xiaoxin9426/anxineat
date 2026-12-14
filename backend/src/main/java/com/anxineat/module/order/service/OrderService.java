@@ -44,6 +44,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -93,6 +94,10 @@ public class OrderService {
     private final MarketingActivityMapper marketingActivityMapper;
     private final FlashSaleMapper flashSaleMapper;
     private final ActivityRecordMapper activityRecordMapper;
+
+    /** 支付渠道统一由环境变量 PAY_CHANNEL 注入，不再读取 sys_config。 */
+    @Value("${anxineat.pay.channel:MOCK}")
+    private String payChannel;
 
     // ==================== 金额试算 ====================
 
@@ -260,7 +265,7 @@ public class OrderService {
         payment.setPayNo(NoGenerator.payNo());
         payment.setOrderId(order.getId());
         payment.setOrderNo(order.getOrderNo());
-        payment.setChannel(config.get("pay.channel", "MOCK"));
+        payment.setChannel(payChannel);
         payment.setAmount(order.getPayAmount());
         payment.setStatus("PAYING");
         paymentMapper.insert(payment);
@@ -631,12 +636,20 @@ public class OrderService {
         statusLogMapper.insert(l);
     }
 
-    private Order getOwned(Long userId, Long orderId) {
-        Order order = orderMapper.selectById(orderId);
-        if (order == null || !Objects.equals(order.getUserId(), userId)) {
+    /**
+     * 校验订单归属并返回订单；不存在与不属于当前用户统一返回 ORDER_NOT_FOUND，避免泄露订单是否存在。
+     * 支付创建/查询等跨模块入口复用此方法。
+     */
+    public Order requireOwned(Long userId, Long orderId) {
+        Order order = orderMapper.selectByIdAndUserId(orderId, userId);
+        if (order == null) {
             throw new BizException(ResultCode.ORDER_NOT_FOUND);
         }
         return order;
+    }
+
+    private Order getOwned(Long userId, Long orderId) {
+        return requireOwned(userId, orderId);
     }
 
     private List<ProductService.ResolvedItem> resolveItems(Long userId, OrderDTO.PreviewRequest req) {

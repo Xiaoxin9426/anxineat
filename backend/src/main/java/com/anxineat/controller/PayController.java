@@ -3,6 +3,7 @@ package com.anxineat.controller;
 import com.anxineat.common.R;
 import com.anxineat.dto.OrderDTO;
 import com.anxineat.module.payment.service.PaymentService;
+import com.anxineat.security.AuthContext;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -22,13 +23,16 @@ public class PayController {
 
     @PostMapping("/create")
     public R<OrderDTO.PayCreateVO> create(@RequestBody Map<String, Long> body) {
-        return R.ok(paymentService.createPay(body.get("orderId")));
+        return R.ok(paymentService.createPay(AuthContext.requireUserId(), body.get("orderId")));
     }
 
-    /** 模拟支付回调（仅 MOCK 渠道）。duplicate=true 验证幂等。 */
+    /**
+     * 模拟支付回调（仅 MOCK 渠道）。必须登录且只能操作自己的订单；duplicate=true 验证幂等。
+     */
     @PostMapping("/mock/callback")
     public R<OrderDTO.PayResultVO> mockCallback(@RequestBody MockCallbackBody body) {
-        return R.ok(paymentService.mockCallback(body.payNo(), body.result(), Boolean.TRUE.equals(body.duplicate())));
+        return R.ok(paymentService.mockCallback(
+                AuthContext.requireUserId(), body.payNo(), body.result(), Boolean.TRUE.equals(body.duplicate())));
     }
 
     /**

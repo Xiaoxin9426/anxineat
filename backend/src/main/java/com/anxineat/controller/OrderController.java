@@ -60,6 +60,6 @@ public class OrderController {
     /** 主动查支付结果（兜底：用户已扣款但回调丢失） */
     @PostMapping("/{id}/pay/query")
     public R<OrderDTO.PayResultVO> payQuery(@PathVariable Long id) {
-        return R.ok(paymentService.query(id));
+        return R.ok(paymentService.query(AuthContext.requireUserId(), id));
     }
 }

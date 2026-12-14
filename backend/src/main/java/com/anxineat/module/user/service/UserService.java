@@ -7,7 +7,6 @@ import com.anxineat.dto.RequestDTO;
 import com.anxineat.module.point.entity.PointRecord;
 import com.anxineat.module.point.mapper.PointRecordMapper;
 import com.anxineat.module.point.service.PointService;
-import com.anxineat.module.system.service.SysConfigService;
 import com.anxineat.module.user.entity.MemberLevel;
 import com.anxineat.module.user.entity.User;
 import com.anxineat.module.user.mapper.MemberLevelMapper;
@@ -47,12 +46,14 @@ public class UserService {
     private final PointRecordMapper pointRecordMapper;
     private final PointService pointService;
     private final JwtUtil jwtUtil;
-    private final SysConfigService config;
 
     @Value("${anxineat.wx.miniapp.app-id:}")
     private String wxAppId;
     @Value("${anxineat.wx.miniapp.app-secret:}")
     private String wxAppSecret;
+    /** 仅 local profile 显式开启；与支付渠道解耦，公网必须为 false。 */
+    @Value("${anxineat.dev-mode:false}")
+    private boolean devMode;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     /**
@@ -212,13 +213,12 @@ public class UserService {
         if (code == null || code.isBlank()) {
             throw new BizException(ResultCode.PARAM_ERROR, "请输入验证码");
         }
-        if (config.getBool("dev.mode") || "MOCK".equalsIgnoreCase(config.get("pay.channel", "MOCK"))) {
-            if (!"1234".equals(code)) {
-                throw new BizException(ResultCode.PARAM_ERROR, "验证码错误（dev 模式固定为 1234）");
-            }
-            return;
+        if (!devMode) {
+            throw new BizException(ResultCode.BIZ_ERROR, "当前环境未接入短信网关，手机号登录已关闭");
         }
-        throw new BizException(ResultCode.BIZ_ERROR, "当前环境未接入短信网关，无法校验验证码");
+        if (!"1234".equals(code)) {
+            throw new BizException(ResultCode.PARAM_ERROR, "验证码错误（本地开发模式固定为 1234）");
+        }
     }
 
     private Long lowestLevelId() {

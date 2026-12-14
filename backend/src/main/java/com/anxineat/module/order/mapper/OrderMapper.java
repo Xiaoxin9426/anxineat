@@ -19,6 +19,10 @@ public interface OrderMapper extends BaseMapper<Order> {
     @Select("SELECT * FROM orders WHERE idempotent_key = #{key}")
     Order selectByIdempotentKey(String key);
 
+    /** 按订单 + 用户一次查询，避免"先查后判"绕过归属校验。 */
+    @Select("SELECT * FROM orders WHERE id = #{id} AND user_id = #{userId}")
+    Order selectByIdAndUserId(@Param("id") Long id, @Param("userId") Long userId);
+
     /**
      * 订单状态流转（条件更新，CAS）。
      *
